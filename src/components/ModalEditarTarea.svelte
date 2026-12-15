@@ -5,11 +5,8 @@
     DialogHeader,
     DialogTitle,
     DialogDescription,
-    DialogFooter,
-    DialogClose,
   } from "./ui/dialog";
   import { Button } from "./ui/button";
-  import { Input } from "./ui/input";
   import { toast } from "./ui/sonner";
   import {
     Select,
@@ -35,11 +32,17 @@
     Circle,
     Check,
     Boxes,
+    Palette,
+    Flag,
+    ChevronDown,
+    Sliders,
   } from "lucide-svelte";
   import {
     LISTA_COMERCIALES,
+    LISTA_DISENADORES,
     LISTA_ESTADOS,
     LISTA_AREAS,
+    LISTA_PRIORIDADES,
   } from "../utils/constants";
 
   type Desglose = {
@@ -47,82 +50,118 @@
     cantidad: number | null;
   };
 
-  type Tarea = {
-    numParte: number | string;
-    cliente: string;
-    descripcionGeneral: string;
-    comercial: string | null;
-    estado: string;
-    area: string;
-    fechaSalida: string;
-    subcontrata: string | null;
-    desgloses?: Desglose[];
-  };
-
   let {
     open = $bindable(false),
     tarea = null,
+    workspace = "produccion",
     listaComerciales = LISTA_COMERCIALES,
     listaAreas = LISTA_AREAS,
     listaEstados = LISTA_ESTADOS,
-    onGuardado = (_tareaActualizada: Tarea) => {},
+    onGuardado = (_tareaActualizada: any) => {},
   }: {
     open?: boolean;
-    tarea?: Tarea | null;
+    tarea?: any;
+    workspace?: string;
     listaComerciales?: string[];
     listaAreas?: string[];
     listaEstados?: string[];
-    onGuardado?: (tareaActualizada: Tarea) => void;
+    onGuardado?: (tareaActualizada: any) => void;
   } = $props();
 
-  // Estado local editable
   let cliente = $state("");
   let fechaSalida = $state("");
   let descripcionGeneral = $state("");
-  let area = $state("Digital");
+  let areasSeleccionadas = $state<string[]>(["DIGITAL"]);
+  let area = $derived(areasSeleccionadas.length > 0 ? areasSeleccionadas.join(" / ") : "DIGITAL");
   let estado = $state("Por hacer");
-  let comercial = $state("");
+  let prioridad = $state("Normal");
+  let comercial = $state("__none__");
+  let diseñador = $state("__none__");
   let subcontrata = $state("");
   let desgloses = $state<Desglose[]>([{ descripcionProducto: "", cantidad: null }]);
+
+  // Ficha técnica y logística desplegable
+  let mostrarFichaTecnica = $state(false);
+  let papelPortada = $state("");
+  let colorPortada = $state("");
+  let papelInterior = $state("");
+  let colorInterior = $state("");
+  let grapadoTipo = $state("");
+  let barnizUVTipo = $state("");
+  let estampingTipo = $state("");
+  let laminadoTipo = $state("");
+  let tipoEntrega = $state("taller");
+  let direccionEntrega = $state("");
+  let albaranAnonimo = $state(false);
+
   let guardando = $state(false);
   let cargandoDetalles = $state(false);
 
-  // Mapa de iconos y colores por estado
   const ICONOS_ESTADO: Record<string, any> = {
-    "Terminado": CheckCircle2,
-    "Imprimiendo": Printer,
-    "Manipulado": Package,
-    "Urgente": Flame,
+    Terminado: CheckCircle2,
+    Imprimiendo: Printer,
+    Manipulado: Package,
+    Urgente: Flame,
     "Por hacer": Circle,
   };
 
-  const ESTILOS_BADGE_ESTADO: Record<string, string> = {
-    "Terminado": "text-emerald-600 dark:text-emerald-400 border-emerald-200 dark:border-emerald-800/40 bg-emerald-50 dark:bg-emerald-950/20",
-    "Imprimiendo": "text-blue-600 dark:text-blue-400 border-blue-200 dark:border-blue-800/40 bg-blue-50 dark:bg-blue-950/20",
-    "Manipulado": "text-amber-600 dark:text-amber-400 border-amber-200 dark:border-amber-800/40 bg-amber-50 dark:bg-amber-950/20",
-    "Urgente": "text-red-600 dark:text-red-400 border-red-200 dark:border-red-800/40 bg-red-50 dark:bg-red-950/20",
-    "Por hacer": "text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/40",
-  };
+  function toggleAreaEditar(item: string) {
+    const norm = item.toUpperCase();
+    if (areasSeleccionadas.includes(norm)) {
+      if (areasSeleccionadas.length > 1) {
+        areasSeleccionadas = areasSeleccionadas.filter((a) => a !== norm);
+      }
+    } else {
+      areasSeleccionadas = [...areasSeleccionadas, norm];
+    }
+  }
 
-  // Inicializar estado cuando cambia la tarea o se abre el diálogo
   $effect(() => {
     if (open && tarea) {
       cliente = tarea.cliente || "";
       fechaSalida = tarea.fechaSalida || "";
       descripcionGeneral = tarea.descripcionGeneral || "";
-      area = tarea.area || (listaAreas[0] || "Digital");
-      estado = tarea.estado || "Por hacer";
-      comercial = tarea.comercial || "";
+      const rawAreas = String(tarea.area || "DIGITAL")
+        .split("/")
+        .map((s) => s.trim().toUpperCase())
+        .filter(Boolean);
+      areasSeleccionadas = rawAreas.length > 0 ? rawAreas : ["DIGITAL"];
+      estado = tarea.estado === "Urgente" ? "Por hacer" : (tarea.estado || "Por hacer");
+      prioridad = tarea.prioridad || (tarea.estado === "Urgente" ? "Urgente" : "Normal");
+      comercial = tarea.comercial || "Sin asignar";
+      diseñador = tarea.diseñador || "Sin asignar";
       subcontrata = tarea.subcontrata || "";
 
+      papelPortada = tarea.papelPortada || "";
+      colorPortada = tarea.colorPortada || "";
+      papelInterior = tarea.papelInterior || "";
+      colorInterior = tarea.colorInterior || "";
+      grapadoTipo = tarea.grapadoTipo || "";
+      barnizUVTipo = tarea.barnizUVTipo || "";
+      estampingTipo = tarea.estampingTipo || "";
+      laminadoTipo = tarea.laminadoTipo || "";
+
+      let logistica: any = {};
+      try {
+        if (tarea.acabadosJson) {
+          const parsed = JSON.parse(tarea.acabadosJson);
+          logistica = parsed?._logistica || {};
+        }
+      } catch {
+        logistica = {};
+      }
+      tipoEntrega = logistica.tipoEntrega || "taller";
+      direccionEntrega = logistica.direccionEntrega || "";
+      albaranAnonimo = Boolean(logistica.albaranAnonimo);
+      mostrarFichaTecnica = false;
+
       if (tarea.desgloses && tarea.desgloses.length > 0) {
-        desgloses = tarea.desgloses.map((d) => ({
+        desgloses = tarea.desgloses.map((d: any) => ({
           descripcionProducto: d.descripcionProducto || "",
           cantidad: d.cantidad,
         }));
       } else {
         desgloses = [{ descripcionProducto: "", cantidad: null }];
-        // Intentar cargar desgloses frescos desde la API si la tarea tiene numParte
         cargarDesglosesDesdeApi(tarea.numParte);
       }
     }
@@ -132,7 +171,7 @@
     if (!numParte) return;
     cargandoDetalles = true;
     try {
-      const res = await fetch(`/api/tarea/${numParte}.json`);
+      const res = await fetch(`/api/tarea/${encodeURIComponent(String(numParte))}.json`);
       if (res.ok) {
         const datos = await res.json();
         if (datos.desgloses && datos.desgloses.length > 0) {
@@ -143,7 +182,7 @@
         }
       }
     } catch {
-      // Si falla, se mantiene el desglose existente
+      // mantiene desglose previo
     } finally {
       cargandoDetalles = false;
     }
@@ -172,7 +211,6 @@
 
     guardando = true;
 
-    // Filtrar desgloses limpios
     const desglosesLimpios = desgloses
       .map((d) => ({
         descripcionProducto: (d.descripcionProducto || "").trim(),
@@ -183,13 +221,27 @@
     const payload = {
       id: tarea.numParte,
       numParte: tarea.numParte,
+      workspaceId: workspace,
       cliente: cliente.trim(),
       descripcionGeneral: descripcionGeneral.trim(),
       fechaSalida: fechaSalida || "",
       area,
       estado,
-      comercial: comercial || null,
+      prioridad,
+      comercial: comercial && comercial !== "Sin asignar" && comercial !== "__none__" ? comercial : null,
+      diseñador: diseñador && diseñador !== "Sin asignar" && diseñador !== "__none__" ? diseñador : null,
       subcontrata: subcontrata.trim() || null,
+      papelPortada: papelPortada.trim() || null,
+      colorPortada: colorPortada.trim() || null,
+      papelInterior: papelInterior.trim() || null,
+      colorInterior: colorInterior.trim() || null,
+      grapadoTipo: grapadoTipo.trim() || null,
+      barnizUVTipo: barnizUVTipo.trim() || null,
+      estampingTipo: estampingTipo.trim() || null,
+      laminadoTipo: laminadoTipo.trim() || null,
+      tipoEntrega,
+      direccionEntrega: direccionEntrega.trim(),
+      albaranAnonimo,
       desgloses: desglosesLimpios.length > 0 ? desglosesLimpios : [],
     };
 
@@ -205,13 +257,11 @@
         throw new Error(errorData.error || "No se pudo guardar la tarea en el servidor");
       }
 
-      const tareaActualizada: Tarea = {
+      onGuardado({
         ...tarea,
         ...payload,
-        desgloses: desglosesLimpios.length > 0 ? desglosesLimpios : [{ descripcionProducto: "", cantidad: null }],
-      };
-
-      onGuardado(tareaActualizada);
+        desgloses: desglosesLimpios.length > 0 ? desglosesLimpios : [],
+      });
       toast.success(`Orden #${tarea.numParte} guardada correctamente`);
       open = false;
     } catch (err: any) {
@@ -225,7 +275,6 @@
 
 <Dialog bind:open>
   <DialogContent class="max-w-2xl sm:max-w-3xl max-h-[92vh] flex flex-col p-0 gap-0 overflow-hidden bg-card border-border shadow-2xl rounded-3xl">
-    <!-- Cabecera -->
     <div class="px-6 py-5 border-b border-border bg-muted/20 flex-shrink-0">
       <DialogHeader>
         <div class="flex items-center gap-2.5">
@@ -239,12 +288,11 @@
           {/if}
         </div>
         <DialogDescription class="text-xs text-muted-foreground mt-1">
-          Modifica los datos del cliente, logística, fechas y líneas de producto desglosadas.
+          Edita cliente, estado, prioridad, responsables, desglose o especificaciones técnicas.
         </DialogDescription>
       </DialogHeader>
     </div>
 
-    <!-- Cuerpo con Scroll -->
     <div class="flex-1 overflow-y-auto px-6 py-5 space-y-5 text-xs">
       <!-- Fila 1: Cliente & Fecha de Salida -->
       <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -252,15 +300,13 @@
           <label for="edit-cliente" class="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider flex items-center gap-1.5">
             <User size={13} class="text-primary" /> Cliente
           </label>
-          <div class="relative">
-            <input
-              id="edit-cliente"
-              type="text"
-              bind:value={cliente}
-              placeholder="Nombre del cliente o empresa..."
-              class="w-full flex h-10 rounded-xl border border-input bg-background px-3.5 py-2 text-xs font-medium text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring transition-colors"
-            />
-          </div>
+          <input
+            id="edit-cliente"
+            type="text"
+            bind:value={cliente}
+            placeholder="Nombre del cliente o empresa..."
+            class="w-full flex h-10 rounded-xl border border-input bg-background px-3.5 py-2 text-xs font-medium text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring transition-colors"
+          />
         </div>
 
         <div class="space-y-1.5">
@@ -290,48 +336,44 @@
         />
       </div>
 
-      <!-- Fila 3: Selectores con estilo Shadcn (Área, Estado, Comercial) -->
-      <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-1">
-        <!-- Área -->
-        <div class="space-y-1.5">
-          <label class="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider flex items-center gap-1.5">
-            <Layers size={13} class="text-primary" /> Área
-          </label>
-          <Select bind:value={area}>
-            <SelectTrigger class="h-10 rounded-xl">
-              <SelectValue placeholder="Seleccionar área..." />
-            </SelectTrigger>
-            <SelectContent>
-              {#each listaAreas as a}
-                <SelectItem value={a} label={a}>
-                  <div class="flex items-center gap-2">
-                    <Layers size={13} class="text-muted-foreground" />
-                    <span>{a}</span>
-                  </div>
-                </SelectItem>
-              {/each}
-            </SelectContent>
-          </Select>
+      <!-- Áreas de producción -->
+      <div class="space-y-2 pt-1">
+        <span class="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider flex items-center gap-1.5">
+          <Layers size={13} class="text-primary" /> Áreas de Producción
+        </span>
+        <div class="flex flex-wrap gap-1.5">
+          {#each listaAreas as a}
+            {@const activa = areasSeleccionadas.includes(a.toUpperCase())}
+            <button
+              type="button"
+              onclick={() => toggleAreaEditar(a)}
+              class="px-2.5 py-1.5 rounded-xl text-[11px] font-semibold border transition-all cursor-pointer uppercase tracking-wider
+                {activa
+                  ? 'bg-primary text-primary-foreground border-primary shadow-2xs'
+                  : 'bg-background text-muted-foreground border-border hover:text-foreground hover:bg-accent'}"
+            >
+              {a}
+            </button>
+          {/each}
         </div>
+      </div>
 
-        <!-- Estado -->
+      <!-- Fila 3: Estado, Prioridad, Comercial y Diseñador -->
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-1">
         <div class="space-y-1.5">
-          <label class="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider flex items-center gap-1.5">
+          <span class="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider flex items-center gap-1.5">
             <CheckCircle2 size={13} class="text-primary" /> Estado
-          </label>
+          </span>
           <Select bind:value={estado}>
             <SelectTrigger class="h-10 rounded-xl">
-              <SelectValue placeholder="Seleccionar estado..." />
+              <SelectValue placeholder="Estado..." />
             </SelectTrigger>
             <SelectContent>
               {#each listaEstados as est}
                 {@const IconoEstado = ICONOS_ESTADO[est] || Circle}
                 <SelectItem value={est} label={est}>
                   <div class="flex items-center gap-2">
-                    <IconoEstado
-                      size={13}
-                      class="flex-shrink-0"
-                    />
+                    <IconoEstado size={13} class="flex-shrink-0" />
                     <span>{est}</span>
                   </div>
                 </SelectItem>
@@ -340,33 +382,58 @@
           </Select>
         </div>
 
-        <!-- Comercial -->
         <div class="space-y-1.5">
-          <label class="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider flex items-center gap-1.5">
-            <Tag size={13} class="text-primary" /> Comercial
-          </label>
-          <Select bind:value={comercial}>
+          <span class="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider flex items-center gap-1.5">
+            <Flag size={13} class="text-primary" /> Prioridad
+          </span>
+          <Select bind:value={prioridad}>
             <SelectTrigger class="h-10 rounded-xl">
-              <SelectValue placeholder="Seleccionar comercial..." />
+              <SelectValue placeholder="Prioridad..." />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="" label="(Sin asignar)">
-                <span class="text-muted-foreground">(Sin asignar)</span>
-              </SelectItem>
+              {#each LISTA_PRIORIDADES as p}
+                <SelectItem value={p} label={p}>{p}</SelectItem>
+              {/each}
+            </SelectContent>
+          </Select>
+        </div>
+
+        <div class="space-y-1.5">
+          <span class="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider flex items-center gap-1.5">
+            <Tag size={13} class="text-primary" /> Comercial
+          </span>
+          <Select bind:value={comercial}>
+            <SelectTrigger class="h-10 rounded-xl">
+              <SelectValue placeholder="Comercial..." />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="Sin asignar" label="Sin asignar">Sin asignar</SelectItem>
               {#each listaComerciales as c}
-                <SelectItem value={c} label={c}>
-                  <div class="flex items-center gap-2">
-                    <User size={13} class="text-muted-foreground" />
-                    <span>{c}</span>
-                  </div>
-                </SelectItem>
+                <SelectItem value={c} label={c}>{c}</SelectItem>
+              {/each}
+            </SelectContent>
+          </Select>
+        </div>
+
+        <div class="space-y-1.5">
+          <span class="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider flex items-center gap-1.5">
+            <Palette size={13} class="text-primary" /> Diseñador
+          </span>
+          <Select bind:value={diseñador}>
+            <SelectTrigger class="h-10 rounded-xl">
+              <SelectValue placeholder="Diseñador..." />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="Sin asignar" label="Sin asignar">Sin asignar</SelectItem>
+              {#each LISTA_DISENADORES as d}
+                <SelectItem value={d} label={d}>{d}</SelectItem>
               {/each}
             </SelectContent>
           </Select>
         </div>
       </div>
 
-      <!-- Fila 4: Subcontrata / Taller externo -->
+      <!-- Subcontrata -->
       <div class="space-y-1.5">
         <label for="edit-subcontrata" class="text-[11px] font-semibold text-amber-600 dark:text-amber-400 uppercase tracking-wider flex items-center gap-1.5">
           <Handshake size={13} class="text-amber-500" /> Taller Externo (Subcontrata)
@@ -375,12 +442,12 @@
           id="edit-subcontrata"
           type="text"
           bind:value={subcontrata}
-          placeholder="Dejar vacío si es fabricación interna de Aeroprint..."
+          placeholder="Dejar vacío si es producción interna..."
           class="w-full flex h-10 rounded-xl border border-input bg-background px-3.5 py-2 text-xs font-medium text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring transition-colors"
         />
       </div>
 
-      <!-- Fila 5: Líneas de Producción / Desglose de Productos -->
+      <!-- Líneas de Producción -->
       <div class="space-y-3 pt-2 border-t border-border">
         <div class="flex items-center justify-between">
           <div class="flex items-center gap-2">
@@ -403,21 +470,21 @@
           </Button>
         </div>
 
-        <div class="space-y-2 max-h-48 overflow-y-auto pr-1">
+        <div class="space-y-2 max-h-44 overflow-y-auto pr-1">
           {#each desgloses as fila, index}
             <div class="flex items-center gap-2 p-2 rounded-xl border border-border/70 bg-muted/20">
               <input
                 type="text"
-                placeholder="Descripción del producto (ej: Revistas grapadas 32pp...)"
+                placeholder="Descripción del producto..."
                 bind:value={fila.descripcionProducto}
-                class="flex-1 h-9 rounded-lg border border-input bg-background px-3 py-1 text-xs font-medium text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring transition-colors"
+                class="flex-1 h-9 rounded-lg border border-input bg-background px-3 py-1 text-xs font-medium text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
               />
               <input
                 type="number"
                 placeholder="Cant."
                 bind:value={fila.cantidad}
                 min="0"
-                class="w-24 h-9 rounded-lg border border-input bg-background px-2.5 py-1 text-xs font-medium text-right text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring transition-colors"
+                class="w-24 h-9 rounded-lg border border-input bg-background px-2.5 py-1 text-xs font-medium text-right text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
               />
               {#if desgloses.length > 1}
                 <button
@@ -433,9 +500,84 @@
           {/each}
         </div>
       </div>
+
+      <!-- Desplegable de Ficha Técnica y Logística -->
+      <div class="border border-border rounded-2xl overflow-hidden bg-muted/20">
+        <button
+          type="button"
+          onclick={() => (mostrarFichaTecnica = !mostrarFichaTecnica)}
+          class="w-full px-4 py-3 flex items-center justify-between text-xs font-semibold text-foreground hover:bg-accent/50 transition-colors cursor-pointer"
+        >
+          <span class="flex items-center gap-2">
+            <Sliders size={14} class="text-primary" />
+            <span>Ficha Técnica y Logística (Papel, Tintas, Acabados y Entrega)</span>
+          </span>
+          <ChevronDown size={15} class="text-muted-foreground transition-transform duration-200 {mostrarFichaTecnica ? 'rotate-180' : ''}" />
+        </button>
+
+        {#if mostrarFichaTecnica}
+          <div class="p-4 border-t border-border space-y-3.5 bg-card">
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <label class="block space-y-1">
+                <span class="text-[10px] font-semibold uppercase text-muted-foreground">Papel Portada</span>
+                <input type="text" bind:value={papelPortada} placeholder="Ej: 300g Estucado Mate" class="w-full h-9 rounded-xl border border-input bg-background px-3 text-xs" />
+              </label>
+              <label class="block space-y-1">
+                <span class="text-[10px] font-semibold uppercase text-muted-foreground">Color Portada / Pantones</span>
+                <input type="text" bind:value={colorPortada} placeholder="Ej: 4+4 o 1+0 (Pantone 286 C)" class="w-full h-9 rounded-xl border border-input bg-background px-3 text-xs" />
+              </label>
+              <label class="block space-y-1">
+                <span class="text-[10px] font-semibold uppercase text-muted-foreground">Papel Interior</span>
+                <input type="text" bind:value={papelInterior} placeholder="Ej: 135g Estucado Mate" class="w-full h-9 rounded-xl border border-input bg-background px-3 text-xs" />
+              </label>
+              <label class="block space-y-1">
+                <span class="text-[10px] font-semibold uppercase text-muted-foreground">Color Interior</span>
+                <input type="text" bind:value={colorInterior} placeholder="Ej: 4+4" class="w-full h-9 rounded-xl border border-input bg-background px-3 text-xs" />
+              </label>
+            </div>
+
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+              <label class="block space-y-1">
+                <span class="text-[10px] font-semibold uppercase text-muted-foreground">Grapado</span>
+                <input type="text" bind:value={grapadoTipo} placeholder="Normal / Omega" class="w-full h-9 rounded-xl border border-input bg-background px-2.5 text-xs" />
+              </label>
+              <label class="block space-y-1">
+                <span class="text-[10px] font-semibold uppercase text-muted-foreground">Barniz UV</span>
+                <input type="text" bind:value={barnizUVTipo} placeholder="No / Reserva" class="w-full h-9 rounded-xl border border-input bg-background px-2.5 text-xs" />
+              </label>
+              <label class="block space-y-1">
+                <span class="text-[10px] font-semibold uppercase text-muted-foreground">Estamping</span>
+                <input type="text" bind:value={estampingTipo} placeholder="No / Oro" class="w-full h-9 rounded-xl border border-input bg-background px-2.5 text-xs" />
+              </label>
+              <label class="block space-y-1">
+                <span class="text-[10px] font-semibold uppercase text-muted-foreground">Laminado</span>
+                <input type="text" bind:value={laminadoTipo} placeholder="1 cara / 2 caras" class="w-full h-9 rounded-xl border border-input bg-background px-2.5 text-xs" />
+              </label>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2 border-t border-border/60">
+              <label class="block space-y-1">
+                <span class="text-[10px] font-semibold uppercase text-muted-foreground">Tipo de Entrega</span>
+                <select bind:value={tipoEntrega} class="w-full h-9 rounded-xl border border-input bg-background px-2.5 text-xs">
+                  <option value="taller">Recogida en taller / almacén</option>
+                  <option value="envio">Envío a dirección</option>
+                </select>
+              </label>
+              <label class="block sm:col-span-2 space-y-1">
+                <span class="text-[10px] font-semibold uppercase text-muted-foreground">Dirección de Entrega</span>
+                <input type="text" bind:value={direccionEntrega} placeholder="Calle, CP, Ciudad..." class="w-full h-9 rounded-xl border border-input bg-background px-3 text-xs" />
+              </label>
+            </div>
+
+            <label class="inline-flex items-center gap-2 cursor-pointer text-xs text-muted-foreground">
+              <input type="checkbox" bind:checked={albaranAnonimo} class="rounded border-input" />
+              <span>Marcar como Albarán Anónimo en la Ficha A3</span>
+            </label>
+          </div>
+        {/if}
+      </div>
     </div>
 
-    <!-- Pie de Acciones -->
     <div class="px-6 py-4 border-t border-border bg-muted/10 flex items-center justify-between flex-shrink-0">
       <Button
         type="button"

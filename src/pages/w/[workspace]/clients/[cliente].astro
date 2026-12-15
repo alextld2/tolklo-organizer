@@ -1,0 +1,58 @@
+---
+// src/pages/w/[workspace]/clients/[cliente].astro
+import MainLayout from "../../../../layouts/MainLayout.astro";
+import DetalleCliente from "../../../../components/DetalleCliente.svelte";
+import { db, Trabajo, DesgloseTrabajo, and, eq } from "astro:db";
+
+const { workspace, cliente } = Astro.params;
+
+if (!workspace) {
+  return Astro.redirect("/w/produccion/clients");
+}
+if (!cliente) {
+  return Astro.redirect(`/w/${workspace}/clients`);
+}
+
+const nombreDecodificado = decodeURIComponent(cliente);
+
+const filas = await db
+  .select()
+  .from(Trabajo)
+  .leftJoin(DesgloseTrabajo, eq(Trabajo.numParte, DesgloseTrabajo.numParte))
+  .where(
+    and(
+      eq(Trabajo.workspaceId, workspace),
+      eq(Trabajo.cliente, nombreDecodificado)
+    )
+  );
+
+const mapaTrabajos = new Map<string, any>();
+
+for (const fila of filas) {
+  const t = fila.Trabajo;
+  const d = fila.DesgloseTrabajo;
+  if (!mapaTrabajos.has(t.numParte)) {
+    mapaTrabajos.set(t.numParte, {
+      ...t,
+      desgloses: [],
+    });
+  }
+  if (d && d.descripcionProducto) {
+    mapaTrabajos.get(t.numParte).desgloses.push({
+      descripcionProducto: d.descripcionProducto,
+      cantidad: d.cantidad ?? 0,
+    });
+  }
+}
+
+const trabajosCliente = Array.from(mapaTrabajos.values());
+---
+
+<MainLayout title={`Cliente: ${nombreDecodificado} — Tolkio Organizer`}>
+  <DetalleCliente
+    nombreCliente={nombreDecodificado}
+    trabajos={trabajosCliente}
+    workspace={workspace}
+    client:load
+  />
+</MainLayout>

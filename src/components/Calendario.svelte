@@ -1,19 +1,6 @@
 <script lang="ts">
   // src/components/Calendario.svelte
-  import { onMount } from "svelte";
   import { Toaster, toast } from "./ui/sonner";
-  import {
-    ContextMenu,
-    ContextMenuTrigger,
-    ContextMenuContent,
-    ContextMenuItem,
-    ContextMenuSeparator,
-    ContextMenuSub,
-    ContextMenuSubTrigger,
-    ContextMenuSubContent,
-    ContextMenuLabel,
-    ContextMenuGroup,
-  } from "./ui/context-menu";
   import {
     Printer,
     CheckCircle2,
@@ -291,7 +278,6 @@
     draggedParte = null;
     dragOverCellDate = null;
     expandedCellDate = null; // Cierra la vista expandida al terminar el arrastre
-    cerrarMasTareas(); // Cierra la vista modal al terminar el arrastre
   }
 
   function handleDragOver(event: DragEvent, dateStr: string) {
@@ -377,23 +363,6 @@
   function closeDetails() {
     selectedTrabajo = null;
     showDeleteConfirmation = false;
-  }
-
-  // Estado para la ventana modal de "+ X más tareas"
-  let showMoreModal = false;
-  let moreModalDate = "";
-  let moreModalTrabajos: any[] = [];
-
-  function abrirMasTareas(dateStr: string) {
-    moreModalDate = dateStr;
-    moreModalTrabajos = trabajosPorFecha[dateStr] || [];
-    showMoreModal = true;
-  }
-
-  function cerrarMasTareas() {
-    showMoreModal = false;
-    moreModalDate = "";
-    moreModalTrabajos = [];
   }
 
   // 🎨 Retorna las clases generales de la tarjeta
@@ -560,14 +529,6 @@
     if (event.key === "Enter" || event.key === " ") {
       event.preventDefault();
       openDetails(trabajo);
-    }
-  }
-
-  function handleMoreKeydown(event: KeyboardEvent, trabajo: any) {
-    if (event.key === "Enter" || event.key === " ") {
-      event.preventDefault();
-      openDetails(trabajo);
-      cerrarMasTareas();
     }
   }
 </script>
@@ -1126,7 +1087,7 @@
                     >
                     <span
                       class="font-mono text-gray-900 dark:text-[#a4f4cf] bg-gray-100 dark:bg-[#a4f4cf]/10 px-2 py-0.5 rounded-md"
-                      >{d.cantidad.toLocaleString()} uds</span
+                      >{(d.cantidad ?? 0).toLocaleString()} uds</span
                     >
                   </div>
                 {/each}
@@ -1154,30 +1115,18 @@
         >
           {#if estadoActual === "terminado"}
             <div
-              class="p-4 bg-[#F4FBF7] dark:bg-emerald-950/15 border border-[#D1F2E1] dark:border-emerald-900/40 rounded-2xl flex items-start gap-3.5 animate-scale-up"
+              class="p-4 bg-[#F4FBF7] dark:bg-emerald-950/15 border border-[#D1F2E1] dark:border-emerald-900/40 rounded-2xl flex items-center justify-between gap-3 animate-scale-up"
             >
-              <svg
-                class="w-5 h-5 text-[#00A854] dark:text-emerald-400 mt-0.5 flex-shrink-0"
-                fill="none"
-                stroke="currentColor"
-                viewBox="0 0 24 24"
-              >
-                <path
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                  stroke-width="2.5"
-                  d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"
-                />
-              </svg>
-              <p
-                class="text-xs font-semibold text-slate-700 dark:text-slate-300 leading-relaxed"
-              >
-                Este parte de trabajo ya está archivado como <span
-                  class="font-semibold text-[#008F47] dark:text-emerald-400"
-                  >Terminado</span
-                >. Por seguridad de taller, su estado no puede volver a
-                modificarse en frío.
+              <p class="text-xs font-semibold text-slate-700 dark:text-slate-300 leading-relaxed">
+                Este parte está marcado como <span class="font-semibold text-[#008F47] dark:text-emerald-400">Terminado</span>.
               </p>
+              <button
+                type="button"
+                on:click={() => cambiarEstado(selectedTrabajo, "Por hacer")}
+                class="px-3 py-1.5 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[11px] font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors cursor-pointer whitespace-nowrap"
+              >
+                Reabrir parte
+              </button>
             </div>
           {:else}
             <span
@@ -1312,118 +1261,6 @@
             Cerrar
           </button>
         </div>
-      </div>
-    </div>
-  {/if}
-
-  <!-- MODAL / VISTA DE TAREAS ACUMULADAS ("+ X más") -->
-  {#if showMoreModal}
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-label="Tareas adicionales del día"
-      class="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center z-[99999] animate-fade-in"
-    >
-      <button
-        type="button"
-        aria-label="Cerrar modal de tareas"
-        on:click={cerrarMasTareas}
-        class="absolute inset-0 w-full h-full cursor-default"
-      ></button>
-      <div
-        role="presentation"
-        on:click|stopPropagation
-        class="bg-white dark:bg-[#16181c] w-full max-w-md rounded-3xl p-6 shadow-2xl border border-slate-100 dark:border-slate-800 flex flex-col gap-4 max-h-[85vh] overflow-hidden animate-scale-up relative z-10"
-      >
-        <div
-          class="flex justify-between items-center border-b border-slate-100 dark:border-slate-800 pb-3"
-        >
-          <div>
-            <h3
-              class="text-base font-semibold text-slate-800 dark:text-slate-100"
-            >
-              Entregas Planificadas
-            </h3>
-            <p
-              class="text-[10px] font-semibold text-slate-400 dark:text-slate-500 font-mono mt-0.5"
-            >
-              {moreModalDate}
-            </p>
-          </div>
-          <button
-            on:click={cerrarMasTareas}
-            class="p-1.5 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-full text-slate-400 hover:text-slate-600 cursor-pointer"
-          >
-            ✕
-          </button>
-        </div>
-
-        <!-- Listado completo de tareas del día (Con colores por estado) -->
-        <div class="flex flex-col gap-2 overflow-y-auto max-h-[55vh] pr-1">
-          {#each moreModalTrabajos as trabajo}
-            <div
-              draggable="true"
-              role="button"
-              tabindex="0"
-              on:dragstart={(e) => handleDragStart(e, trabajo.numParte)}
-              on:dragend={handleDragEnd}
-              on:click={(e) => {
-                openContextMenu(e, trabajo);
-                cerrarMasTareas();
-              }}
-              on:contextmenu={(e) => {
-                openContextMenu(e, trabajo);
-                cerrarMasTareas();
-              }}
-              on:keydown={(e) => handleMoreKeydown(e, trabajo)}
-              class="border p-3 rounded-xl shadow-[0_1px_3px_rgba(0,0,0,0.02)] cursor-grab active:cursor-grabbing transition-all flex flex-col gap-1.5 w-full text-left outline-none block select-none {getEstadoClases(
-                trabajo.estado,
-              )}"
-            >
-              <div class="flex items-center justify-between gap-1">
-                <div class="flex items-center gap-1.5 min-w-0">
-                  <span
-                    class="w-2.5 h-2.5 shrink-0 rounded-full {(
-                      trabajo.estado || 'por hacer'
-                    ).toLowerCase() === 'imprimiendo'
-                      ? 'bg-indigo-300 dark:bg-indigo-400/90'
-                      : (trabajo.estado || 'por hacer').toLowerCase() ===
-                          'manipulado'
-                        ? 'bg-amber-300 dark:bg-amber-400/90'
-                        : (trabajo.estado || 'por hacer').toLowerCase() ===
-                            'terminado'
-                          ? 'bg-teal-300 dark:bg-[#a4f4cf]/80'
-                          : (
-                                trabajo.estado || 'por hacer'
-                              ).toLowerCase() === 'urgente'
-                            ? 'bg-rose-300 dark:bg-rose-400/90 animate-pulse-slow'
-                            : 'bg-gray-300 dark:bg-gray-500/80'}"
-                  ></span>
-                  <span
-                    class="text-[10px] font-semibold font-mono tracking-tight shrink-0 text-gray-600 dark:text-gray-400"
-                  >
-                    #{trabajo.numParte}
-                  </span>
-                </div>
-                <span
-                  class="text-[9.5px] font-semibold px-2 py-0.5 bg-white/40 dark:bg-black/20 rounded-md capitalize"
-                >
-                  {trabajo.area}
-                </span>
-              </div>
-              <p class="text-xs font-semibold">
-                {trabajo.cliente}
-              </p>
-            </div>
-          {/each}
-        </div>
-
-        <button
-          on:click={cerrarMasTareas}
-          class="w-full py-2.5 bg-slate-100 hover:bg-slate-200 dark:bg-[#202530] dark:hover:bg-[#2a313d] text-slate-600 dark:text-slate-300 font-semibold text-xs rounded-xl transition-colors cursor-pointer"
-        >
-          Cerrar Vista
-        </button>
       </div>
     </div>
   {/if}

@@ -1,9 +1,8 @@
 ---
 // src/pages/w/[workspace]/clients.astro
-
 import MainLayout from "../../../layouts/MainLayout.astro";
 import DirectorioClientes from "../../../components/DirectorioClientes.svelte";
-import { getTrabajosWorkspace } from "../../../lib/db-utils";
+import { getTrabajosWorkspace, getPresupuestosWorkspace, getFacturasWorkspace } from "../../../lib/db-utils";
 
 const { workspace } = Astro.params;
 
@@ -11,68 +10,54 @@ if (!workspace) {
   return Astro.redirect("/w/produccion");
 }
 
-const todosLosTrabajos = await getTrabajosWorkspace(workspace);
-
-const mapeoClientes = new Map<string, typeof todosLosTrabajos>();
-
-todosLosTrabajos.forEach((trabajo) => {
-  const nombreCliente = trabajo.cliente
-    ? trabajo.cliente.trim()
-    : "CLIENTE SIN NOMBRE";
-
-  if (!mapeoClientes.has(nombreCliente)) {
-    mapeoClientes.set(nombreCliente, []);
-  }
-  mapeoClientes.get(nombreCliente)?.push(trabajo);
-});
-
-const ESTADOS_ACTIVOS = new Set([
-  "Por hacer",
-  "Imprimiendo",
-  "Manipulado",
-  "Urgente",
+const [todosLosTrabajos, presupuestosWs, facturasWs] = await Promise.all([
+  getTrabajosWorkspace(workspace),
+  getPresupuestosWorkspace(workspace),
+  getFacturasWorkspace(workspace),
 ]);
 
-const clientes = Array.from(mapeoClientes.entries()).map(
-  ([nombre, trabajos]) => {
-    const totalTareas = trabajos.length;
-    const terminadas = trabajos.filter((t) => t.estado === "Terminado").length;
-    const porcentajeProgreso =
-      totalTareas > 0 ? Math.round((terminadas / totalTareas) * 100) : 0;
+const conteoPorCliente = new Map<string, { totalTareas: number; totalDocumentos: number }>();
 
-    const fechaHoy = new Date().toISOString().split("T")[0];
+function registrarNombre(raw: string | null | undefined) {
+  const limpio = raw ? raw.trim() : "";
+  if (!limpio) return null;
+  if (!conteoPorCliente.has(limpio)) {
+    conteoPorCliente.set(limpio, { totalTareas: 0, totalDocumentos: 0 });
+  }
+  return limpio;
+}
 
-    // Tarea retrasada: no terminada y con fecha de entrega pasada
-    const tieneTareasRetrasadas = trabajos.some(
-      (t) => t.estado !== "Terminado" && t.fechaSalida < fechaHoy,
-    );
-    // Tarea activa: cualquier estado que no sea Terminado (usando los estados reales del sistema)
-    const tieneTareasActivas = trabajos.some((t) =>
-      ESTADOS_ACTIVOS.has(t.estado),
-    );
+todosLosTrabajos.forEach((trabajo) => {
+  const key = registrarNombre(trabajo.cliente || "CLIENTE SIN NOMBRE");
+  if (key) conteoPorCliente.get(key)!.totalTareas++;
+});
 
-    let estado: "ACTIVE" | "ON HOLD" | "OVERDUE" = "ACTIVE";
+presupuestosWs.forEach((p) => {
+  const key = registrarNombre(p.cliente);
+  if (key) conteoPorCliente.get(key)!.totalDocumentos++;
+});
 
-    if (tieneTareasRetrasadas) {
-      estado = "OVERDUE";
-    } else if (!tieneTareasActivas && porcentajeProgreso === 100) {
-      estado = "ON HOLD";
-    }
+facturasWs.forEach((f) => {
+  const key = registrarNombre(f.cliente);
+  if (key) conteoPorCliente.get(key)!.totalDocumentos++;
+});
 
-    return { nombre, estado, totalTareas, porcentajeProgreso };
-  },
-);
-
-clientes.sort((a, b) => a.nombre.localeCompare(b.nombre));
+const clientes = Array.from(conteoPorCliente.entries())
+  .map(([nombre, datos]) => ({
+    nombre,
+    totalTareas: datos.totalTareas,
+    totalDocumentos: datos.totalDocumentos,
+  }))
+  .sort((a, b) => a.nombre.localeCompare(b.nombre, "es"));
 
 const nombresEspacios: Record<string, string> = {
-  produccion: "Producción Industrial",
+  produccion: "Imprenta",
   escolar: "Agendas Escolares",
   profesional: "Agendas Profesionales",
 };
 const tituloPagina = nombresEspacios[workspace] || "Clientes";
 ---
 
-<MainLayout title={`Directorio de Clientes // ${tituloPagina}`}>
-  <DirectorioClientes clientes={clientes} client:visible />
+<MainLayout title={`Directorio de Clientes — ${tituloPagina} · Tolkio Organizer`}>
+  <DirectorioClientes clientes={clientes} workspace={workspace} client:load />
 </MainLayout>

@@ -10,32 +10,26 @@ const { workspace } = Astro.params;
 if (!workspace) return Astro.redirect("/w/produccion");
 if (workspace === "facturacion") return Astro.redirect("/w/facturacion/facturacion");
 const trabajosProximos = await getTrabajosWorkspace(workspace);
+
+const titulosWorkspace: Record<string, string> = {
+  produccion: "Imprenta",
+  escolar: "Agendas Escolares",
+  profesional: "Agendas Profesionales",
+};
 ---
 
-<MainLayout title={`Panel de Control — ${workspace.toUpperCase()}`}>
+<MainLayout title={`Panel de Control — ${titulosWorkspace[workspace] || workspace.toUpperCase()} · Tolkio Organizer`}>
   {
-    workspace === "produccion" && (
+    workspace === "produccion" ? (
       <DashboardProduccion
         trabajosProximos={trabajosProximos}
         workspace={workspace}
       />
-    )
-  }
-
-  {
-    workspace === "escolar" && (
+    ) : (
       <DashboardEscolar
         trabajosProximos={trabajosProximos}
         workspace={workspace}
       />
-    )
-  }
-
-  {
-    workspace === "profesional" && (
-      <div class="p-8 text-center text-gray-400">
-        Panel Profesional en desarrollo...
-      </div>
     )
   }
 </MainLayout>

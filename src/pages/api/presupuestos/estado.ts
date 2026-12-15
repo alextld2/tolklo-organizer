@@ -56,13 +56,18 @@ export const POST: APIRoute = async ({ request, locals }) => {
         const fechaSalida = d.toISOString().split('T')[0];
 
         // 4. Construir descripción general comercial
-        const descGen = presupuesto.descripcionGeneral || 
+        const descGen = presupuesto.descripcionGeneral ||
           (lineas.length > 0 ? lineas.map(l => `${l.descripcion} (${l.cantidad} uds)`).join(', ') : `Trabajo derivado de Presupuesto ${presupuesto.codigo}`);
 
-        // 5. Insertar trabajo en cola de taller (Trabajo)
+        // 5. Insertar trabajo en cola de taller (si viene del espacio comercial 'facturacion', enviarlo a 'produccion')
+        const destinoTaller =
+          !presupuesto.workspaceId || presupuesto.workspaceId === 'facturacion'
+            ? 'produccion'
+            : presupuesto.workspaceId;
+
         await db.insert(Trabajo).values({
           numParte,
-          workspaceId: presupuesto.workspaceId || 'produccion',
+          workspaceId: destinoTaller,
           cliente: presupuesto.cliente,
           descripcionGeneral: descGen,
           comercial: usuarioLogueado !== 'Sistema' ? usuarioLogueado : null,
@@ -101,8 +106,8 @@ export const POST: APIRoute = async ({ request, locals }) => {
         // 8. Registro de auditoría
         await db.insert(RegistroActividad).values({
           usuario: usuarioLogueado,
-          workspaceId: presupuesto.workspaceId || 'produccion',
-          tipo: 'CREATE',
+          workspaceId: destinoTaller,
+          tipo: 'create',
           accion: 'Presupuesto Aceptado -> Parte de Trabajo',
           detalles: `El presupuesto ${presupuesto.codigo} fue ACEPTADO y generó automáticamente el Parte de Trabajo #${numParte} para ${presupuesto.cliente}.`
         });
@@ -126,7 +131,7 @@ export const POST: APIRoute = async ({ request, locals }) => {
       await db.insert(RegistroActividad).values({
         usuario: usuarioLogueado,
         workspaceId: presupuesto.workspaceId || 'produccion',
-        tipo: 'UPDATE',
+        tipo: 'update',
         accion: 'Cambio de Estado Presupuesto',
         detalles: `El presupuesto ${presupuesto.codigo} cambió su estado de "${presupuesto.estado}" a "${nuevoEstado}".`
       });

@@ -3,13 +3,13 @@
 import OrdenesActivas from "./OrdenesActivas.svelte";
 import ChartBarLabel from "./ui/chart/chart-bar-label.svelte";
 
-const { trabajosProximos, workspace } = Astro.props;
-
-// Captura del usuario desde el middleware
+const { trabajosProximos = [], workspace } = Astro.props;
 const user = Astro.locals.user;
 
 // 🕒 DETECTOR HORARIO DINÁMICO
-const hora = new Date().getHours();
+const ahora = new Date();
+const añoActual = ahora.getFullYear();
+const hora = ahora.getHours();
 let saludo = "Buenas noches";
 
 if (hora >= 6 && hora < 14) {
@@ -18,27 +18,49 @@ if (hora >= 6 && hora < 14) {
   saludo = "Buenas tardes";
 }
 
-// ==========================================
-// 🧠 MÉTRICAS Y ESTADOS DINÁMICOS EN BASE A LA NUEVA TAXONOMÍA
-// ==========================================
-const totales = trabajosProximos.length;
-const terminados = trabajosProximos.filter(
-  (t) => t.estado === "Terminado",
+function extraerAñoMes(t: any): { año: number; mesIndex: number } {
+  const prefijoMatch = String(t.numParte || "").match(/^(\d{2})-/);
+  const añoPorParte = prefijoMatch ? 2000 + parseInt(prefijoMatch[1], 10) : añoActual;
+
+  if (!t.fechaSalida) return { año: añoPorParte, mesIndex: -1 };
+  const str = String(t.fechaSalida).trim();
+  const sep = str.includes("-") ? "-" : str.includes("/") ? "/" : null;
+
+  if (sep) {
+    const parts = str.split(sep);
+    if (parts.length === 3) {
+      if (parts[0].length === 4) {
+        return { año: parseInt(parts[0], 10), mesIndex: parseInt(parts[1], 10) - 1 };
+      }
+      if (parts[2].length === 4) {
+        return { año: parseInt(parts[2], 10), mesIndex: parseInt(parts[1], 10) - 1 };
+      }
+    }
+  }
+
+  const d = new Date(str);
+  if (!isNaN(d.getTime())) {
+    return { año: d.getFullYear(), mesIndex: d.getMonth() };
+  }
+  return { año: añoPorParte, mesIndex: -1 };
+}
+
+const trabajosAñoActual = trabajosProximos.filter((t: any) => extraerAñoMes(t).año === añoActual);
+
+const totalesAño = trabajosAñoActual.length;
+const terminadosAño = trabajosAñoActual.filter(
+  (t: any) => t.estado === "Terminado",
 ).length;
 
-// Cola activa: Órdenes que están físicamente procesándose en la planta de producción
-const estadosActivos = ["Imprimiendo", "Manipulado", "Urgente"];
-const enColaActiva = trabajosProximos.filter((t) =>
-  estadosActivos.includes(t.estado),
+const estadosActivos = ["Imprimiendo", "Manipulado"];
+const enColaActiva = trabajosProximos.filter((t: any) =>
+  estadosActivos.includes(t.estado) || t.estado === "Urgente",
 ).length;
 
-// Progreso porcentual real sin bugs de división por cero o bloqueos estáticos
 const porcentajeProgreso =
-  totales > 0 ? Math.round((terminados / totales) * 100) : 0;
+  totalesAño > 0 ? Math.round((terminadosAño / totalesAño) * 100) : 0;
 
-// ==========================================
-// 📊 PROCESAMIENTO DEL GRÁFICO MENSUAL
-// ==========================================
+// 📊 PROCESAMIENTO DEL GRÁFICO MENSUAL (AÑO EN CURSO)
 const volumenMensualActual = Array(12).fill(0);
 
 const mesesNombresLargos = [
@@ -56,34 +78,13 @@ const mesesNombresLargos = [
   "Diciembre",
 ];
 
-trabajosProximos.forEach((t) => {
-  if (!t.fechaSalida) return;
-  const str = String(t.fechaSalida).trim();
-  let mesIndex = -1;
-
-  if (str.includes("-")) {
-    const parts = str.split("-");
-    mesIndex =
-      parts[0].length === 4
-        ? parseInt(parts[1], 10) - 1 // YYYY-MM-DD
-        : parseInt(parts[1], 10) - 1; // DD-MM-YYYY
-  } else if (str.includes("/")) {
-    const parts = str.split("/");
-    mesIndex =
-      parts[0].length === 4
-        ? parseInt(parts[1], 10) - 1
-        : parseInt(parts[1], 10) - 1;
-  } else {
-    const d = new Date(str);
-    if (!isNaN(d.getTime())) mesIndex = d.getMonth();
-  }
-
+trabajosAñoActual.forEach((t: any) => {
+  const { mesIndex } = extraerAñoMes(t);
   if (mesIndex >= 0 && mesIndex < 12) volumenMensualActual[mesIndex]++;
 });
 
-const partesAñoActual = volumenMensualActual.reduce((a, b) => a + b, 0);
+const partesAñoActual = volumenMensualActual.reduce((a: number, b: number) => a + b, 0);
 
-// Mes récord
 let mejorMesIdx = 0;
 let maxMesVolumen = 0;
 volumenMensualActual.forEach((v, idx) => {
@@ -96,24 +97,13 @@ const nombreMejorMes =
   maxMesVolumen > 0 ? mesesNombresLargos[mejorMesIdx] : "Sin registros";
 const puntosMejorMes = maxMesVolumen;
 
-// Filtrado actividad máquinas
-const maquinasEnActividad = trabajosProximos.filter((t) =>
-  estadosActivos.includes(t.estado),
+const maquinasEnActividad = trabajosProximos.filter((t: any) =>
+  estadosActivos.includes(t.estado) || t.estado === "Urgente",
 );
 
 const meses = [
-  "Ene",
-  "Feb",
-  "Mar",
-  "Abr",
-  "May",
-  "Jun",
-  "Jul",
-  "Ago",
-  "Sep",
-  "Oct",
-  "Nov",
-  "Dic",
+  "Ene", "Feb", "Mar", "Abr", "May", "Jun",
+  "Jul", "Ago", "Sep", "Oct", "Nov", "Dic",
 ];
 ---
 
@@ -123,7 +113,7 @@ const meses = [
       {saludo}, {user ? user.name : "compañero"}.
     </h1>
     <p class="text-xs font-medium text-muted-foreground mt-1">
-      Indica el flujo operativo de producción actual y los marcadores generales.
+      Resumen operativo en tiempo real de taller y entregas del ejercicio {añoActual}.
     </p>
   </div>
 
@@ -132,18 +122,15 @@ const meses = [
       class="bg-card text-card-foreground border border-border rounded-3xl p-5 flex items-center justify-between transition-colors shadow-xs"
     >
       <div class="space-y-1">
-        <span
-          class="text-[9px] font-semibold text-muted-foreground uppercase tracking-widest block"
-          >Progreso de Año</span
-        >
+        <span class="text-[9px] font-semibold text-muted-foreground uppercase tracking-widest block">
+          Progreso {añoActual}
+        </span>
         <h3 class="text-2xl font-semibold text-foreground">
           {porcentajeProgreso}%
         </h3>
       </div>
 
-      <div
-        class="relative w-12 h-12 flex items-center justify-center flex-shrink-0"
-      >
+      <div class="relative w-12 h-12 flex items-center justify-center flex-shrink-0">
         <svg class="w-full h-full transform -rotate-90" viewBox="0 0 36 36">
           <path
             class="text-muted"
@@ -169,26 +156,23 @@ const meses = [
       class="bg-primary text-primary-foreground rounded-3xl p-5 flex justify-between items-center md:col-span-2 overflow-hidden relative shadow-md"
     >
       <div>
-        <span
-          class="text-[9px] font-semibold uppercase tracking-widest text-primary-foreground/70 block leading-none"
-          >Partes Totales</span
-        >
+        <span class="text-[9px] font-semibold uppercase tracking-widest text-primary-foreground/70 block leading-none">
+          Partes en {añoActual}
+        </span>
         <h3 class="text-4xl font-semibold mt-2">
-          {totales.toString().padStart(2, "0")}
+          {totalesAño.toString().padStart(2, "0")}
         </h3>
       </div>
-      <div
-        class="text-right border-l border-primary-foreground/20 pl-6 h-10 flex flex-col justify-center"
-      >
-        <span
-          class="text-[9px] font-semibold uppercase tracking-widest text-primary-foreground/70 block leading-none"
-          >Mejor Mes</span
-        >
-        <span class="text-xs font-semibold mt-1 capitalize"
-          >{nombreMejorMes}
-          <span class="opacity-80 font-normal">({puntosMejorMes} Partes)</span
-          ></span
-        >
+      <div class="text-right border-l border-primary-foreground/20 pl-6 h-10 flex flex-col justify-center">
+        <span class="text-[9px] font-semibold uppercase tracking-widest text-primary-foreground/70 block leading-none">
+          Mejor Mes
+        </span>
+        <span class="text-xs font-semibold mt-1 capitalize">
+          {nombreMejorMes}
+          {maxMesVolumen > 0 && (
+            <span class="opacity-80 font-normal">({puntosMejorMes} partes)</span>
+          )}
+        </span>
       </div>
     </div>
 
@@ -196,22 +180,17 @@ const meses = [
       class="bg-card text-card-foreground border border-border rounded-3xl p-5 flex items-center justify-between transition-colors shadow-xs"
     >
       <div class="space-y-0.5">
-        <span
-          class="text-[9px] font-semibold text-muted-foreground uppercase tracking-widest block leading-none"
-          >En cola activa</span
-        >
+        <span class="text-[9px] font-semibold text-muted-foreground uppercase tracking-widest block leading-none">
+          En cola activa
+        </span>
         <h3 class="text-2xl font-semibold text-foreground mt-1">
           {enColaActiva.toString().padStart(2, "0")}
         </h3>
       </div>
-      <div
-        class="w-9 h-9 rounded-xl bg-muted text-foreground flex items-center justify-center flex-shrink-0"
-      >
-        <span
-          class="material-symbols-rounded text-lg"
-          style="font-variation-settings: 'wght' 300, 'opsz' 100;"
-          >multiple_stop</span
-        >
+      <div class="w-9 h-9 rounded-xl bg-muted text-foreground flex items-center justify-center flex-shrink-0">
+        <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M16 3h5v5"/><path d="M8 3H3v5"/><path d="M12 22v-8.3a4 4 0 0 0-1.172-2.872L3 3"/><path d="m15 9 6-6"/>
+        </svg>
       </div>
     </div>
   </div>
@@ -232,9 +211,7 @@ const meses = [
       />
     </div>
 
-    <div
-      class="bg-card text-card-foreground border border-border rounded-3xl p-6 flex flex-col transition-colors shadow-xs"
-    >
+    <div class="bg-card text-card-foreground border border-border rounded-3xl p-6 flex flex-col transition-colors shadow-xs">
       <div class="mb-4">
         <h3 class="text-sm font-semibold text-foreground tracking-tight">
           Actividad de Máquinas
@@ -244,42 +221,45 @@ const meses = [
         </p>
       </div>
 
-      <div
-        class="space-y-3 flex-1 overflow-y-auto text-xs font-semibold max-h-[320px] pr-1"
-      >
+      <div class="space-y-3 flex-1 overflow-y-auto text-xs font-semibold max-h-[320px] pr-1">
         {
           maquinasEnActividad.length > 0 ? (
-            maquinasEnActividad.map((t) => (
-              <div
-                class="p-3 bg-muted/50 border border-border rounded-xl flex items-center justify-between gap-3 animate-fade-in"
-                key={t.numParte}
-              >
-                <div class="flex flex-col min-w-0">
-                  <span class="text-foreground truncate font-semibold">
-                    Lote #{t.numParte} — Área {t.area}
-                  </span>
-                  <span class="text-[10px] text-muted-foreground font-medium mt-0.5 truncate uppercase">
-                    {t.cliente} // {t.descripcionGeneral || "Sin desglose"}
+            maquinasEnActividad.map((t: any) => {
+              const estReal = t.estado === "Urgente" ? "Imprimiendo" : t.estado;
+              const esPrioUrgente = t.prioridad === "Urgente" || t.estado === "Urgente";
+              return (
+                <div class="p-3 bg-muted/50 border border-border rounded-xl flex items-center justify-between gap-3 animate-fade-in">
+                  <div class="flex flex-col min-w-0">
+                    <div class="flex items-center gap-1.5 min-w-0">
+                      <span class="text-foreground truncate font-semibold">
+                        Lote #{t.numParte} — {t.area}
+                      </span>
+                      {esPrioUrgente && (
+                        <span class="w-2 h-2 rounded-full bg-rose-500 flex-shrink-0" title="Prioridad Urgente"></span>
+                      )}
+                    </div>
+                    <span class="text-[10px] text-muted-foreground font-medium mt-0.5 truncate uppercase">
+                      {t.cliente} // {t.descripcionGeneral || "Sin desglose"}
+                    </span>
+                  </div>
+                  <span
+                    class={`px-2 py-0.5 text-[9px] rounded font-semibold uppercase flex-shrink-0 tracking-wider border
+                    ${estReal === "Imprimiendo" ? "bg-blue-500/10 text-blue-600 dark:text-blue-400 border-blue-500/20" : ""}
+                    ${estReal === "Manipulado" ? "bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20" : ""}
+                  `}
+                  >
+                    {estReal === "Imprimiendo" ? "En curso" : estReal}
                   </span>
                 </div>
-                <span
-                  class={`px-2 py-0.5 text-[9px] rounded font-semibold uppercase flex-shrink-0 tracking-wider border
-                ${t.estado === "Urgente" ? "bg-destructive/10 text-destructive border-destructive/20 animate-pulse" : ""}
-                ${t.estado === "Imprimiendo" ? "bg-blue-500/10 text-blue-600 border-blue-500/20" : ""}
-                ${t.estado === "Manipulado" ? "bg-amber-500/10 text-amber-600 border-amber-500/20" : ""}
-              `}
-                >
-                  {t.estado === "Imprimiendo" ? "En curso" : t.estado}
-                </span>
-              </div>
-            ))
+              );
+            })
           ) : (
             <div class="h-full flex flex-col items-center justify-center text-center py-10 text-muted-foreground space-y-2">
-              <span class="material-symbols-rounded text-2xl opacity-40 animate-pulse">
-                precision_manufacturing
-              </span>
+              <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="opacity-40">
+                <path d="M2 20a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8l-7 5V8l-7 5V4a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2Z"/>
+              </svg>
               <p class="text-[11px] font-medium max-w-[200px] leading-normal">
-                Todas las líneas de ploteado y manipulado están despejadas.
+                Todas las líneas de impresión y manipulado están despejadas.
               </p>
             </div>
           )
@@ -288,21 +268,3 @@ const meses = [
     </div>
   </div>
 </div>
-
-<style>
-  @keyframes scale-up {
-    from {
-      opacity: 0;
-      transform: scaleY(0);
-      transform-origin: bottom;
-    }
-    to {
-      opacity: 1;
-      transform: scaleY(1);
-      transform-origin: bottom;
-    }
-  }
-  .animate-scale-up {
-    animation: scale-up 0.4s cubic-bezier(0.16, 1, 0.3, 1) forwards;
-  }
-</style>

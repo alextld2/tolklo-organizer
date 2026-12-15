@@ -95,7 +95,8 @@
   $effect(() => {
     const copia = [...tareas].map((t, idx) => ({
       ...t,
-      prioridad: (t.prioridad || "Normal") as "Urgente" | "Alta" | "Normal" | "Pausa",
+      estado: t.estado === "Urgente" ? "Imprimiendo" : (t.estado || "Por hacer"),
+      prioridad: (t.estado === "Urgente" ? "Urgente" : (t.prioridad || "Normal")) as "Urgente" | "Alta" | "Normal" | "Pausa",
       ordenCola: t.ordenCola && t.ordenCola > 0 ? t.ordenCola : idx + 1
     }));
     copia.sort((a, b) => a.ordenCola - b.ordenCola);
@@ -106,7 +107,7 @@
   });
 
   // Áreas disponibles
-  const areasDisponibles = ["TODAS", "DIGITAL", "OFFSET", "PLOTTER", "MIMAKI", "MANIPULADO"];
+  const areasDisponibles = ["TODAS", "DIGITAL", "OFFSET", "PLOTTER", "MIMAKI", "OPX", "DTF", "DISEÑO"];
 
   // Configuración de prioridades con colores y etiquetas
   const configPrioridad: Record<string, { color: string; bg: string; icon: any; label: string }> = {
@@ -117,7 +118,7 @@
   };
 
   // Estados de producción disponibles
-  const estadosProduccion = ["Por hacer", "Imprimiendo", "Manipulado", "Urgente", "Terminado"];
+  const estadosProduccion = ["Por hacer", "Imprimiendo", "Manipulado", "Terminado"];
 
   // Conteo dinámico de tareas por área para los botones de filtrado
   let conteoPorArea = $derived({
@@ -126,7 +127,9 @@
     OFFSET: lista.filter(t => t.area && t.area.toUpperCase().includes("OFFSET")).length,
     PLOTTER: lista.filter(t => t.area && t.area.toUpperCase().includes("PLOTTER")).length,
     MIMAKI: lista.filter(t => t.area && t.area.toUpperCase().includes("MIMAKI")).length,
-    MANIPULADO: lista.filter(t => t.area && t.area.toUpperCase().includes("MANIPULADO")).length,
+    OPX: lista.filter(t => t.area && t.area.toUpperCase().includes("OPX")).length,
+    DTF: lista.filter(t => t.area && t.area.toUpperCase().includes("DTF")).length,
+    DISEÑO: lista.filter(t => t.area && t.area.toUpperCase().includes("DISEÑO")).length,
   });
 
   // Filtrado de la lista reactivo
@@ -982,7 +985,7 @@
                   {#if item.desgloses && item.desgloses.length > 0}
                     {#each item.desgloses.slice(0, 2) as d}
                       <span class="bg-muted px-2 py-0.5 rounded-md font-mono font-semibold text-foreground">
-                        {d.cantidad.toLocaleString()} unids
+                        {(d.cantidad ?? 0).toLocaleString()} unids
                       </span>
                     {/each}
                     {#if item.desgloses.length > 2}

@@ -17,6 +17,9 @@
     Trash2,
     MoreHorizontal,
     Loader2,
+    ArrowUpDown,
+    Flag,
+    FileText,
   } from "lucide-svelte";
   import {
     Table,
@@ -35,14 +38,20 @@
     DropdownMenuLabel,
     DropdownMenuGroup,
   } from "./ui/dropdown-menu";
+  import {
+    LISTA_PRIORIDADES,
+    PRIORIDADES_ESTILOS,
+    evaluarVencimiento,
+  } from "../utils/constants";
 
-  // ─── Props ─────────────────────────────────────────────────────────────────
   type Tarea = {
     numParte: number | string;
     cliente: string;
     descripcionGeneral: string;
     comercial: string | null;
+    diseñador?: string | null;
     estado: string;
+    prioridad?: string | null;
     area: string;
     fechaSalida: string;
     subcontrata: string | null;
@@ -51,29 +60,26 @@
 
   let {
     tareas = [],
+    workspace = "produccion",
     busquedaGlobal = "",
-    listaEstados = [
-      "Por hacer",
-      "Imprimiendo",
-      "Manipulado",
-      "Terminado",
-      "Urgente",
-    ],
+    listaEstados = ["Por hacer", "Imprimiendo", "Manipulado", "Terminado"],
     coloresTextoEstado = {} as Record<string, string>,
     onEditarTarea = (_tarea: Tarea) => {},
     onEliminarTarea = (_numParte: number | string) => {},
     onActualizarEstadoRapido = (_numParte: number | string, _estado: string) => {},
+    onActualizarPrioridadRapida = (_numParte: number | string, _prioridad: string) => {},
   }: {
     tareas?: Tarea[];
+    workspace?: string;
     busquedaGlobal?: string;
     listaEstados?: string[];
     coloresTextoEstado?: Record<string, string>;
     onEditarTarea?: (tarea: Tarea) => void;
     onEliminarTarea?: (numParte: number | string) => void;
     onActualizarEstadoRapido?: (numParte: number | string, estado: string) => void;
+    onActualizarPrioridadRapida?: (numParte: number | string, prioridad: string) => void;
   } = $props();
 
-  // ─── Iconos de estado ──────────────────────────────────────────────────────
   const ICONOS_ESTADO_LUCIDE: Record<string, any> = {
     Terminado: CheckCircle2,
     Imprimiendo: Printer,
@@ -82,28 +88,14 @@
     "Por hacer": Circle,
   };
 
-  // ─── Lógica de avance de estados ───────────────────────────────────────────
-  // Define qué estados pueden alcanzarse desde el estado actual (orden de proceso)
-  const ORDEN_ESTADOS = ["Por hacer", "Imprimiendo", "Manipulado", "Terminado"];
-
-  function estadosPermitidos(estadoActual: string): string[] {
-    const idx = ORDEN_ESTADOS.indexOf(estadoActual);
-    if (idx === -1) {
-      // Estados especiales como "Urgente": puede avanzar a cualquier estado del flujo
-      return ORDEN_ESTADOS.filter((e) => e !== estadoActual);
-    }
-    // Solo puede avanzar (no retroceder)
-    return ORDEN_ESTADOS.slice(idx + 1);
-  }
-
-  // ─── Lógica de Filtrado por Año ────────────────────────────────────────────
   const añoActualNum = new Date().getFullYear();
   const añoActual = añoActualNum.toString();
   let añoSeleccionado = $state(añoActual);
   let dropdownAnioAbierto = $state(false);
+  let filtroEstado = $state<string>("ACTIVOS"); // Por defecto oculta Terminados para foco de taller
+  let ordenPor = $state<"fecha" | "recientes">("fecha");
 
   function obtenerAñoTarea(t: Tarea): string {
-    // 1. Intentar por fechaSalida (YYYY-MM-DD, DD/MM/YYYY, ISO...)
     if (t.fechaSalida) {
       const str = String(t.fechaSalida).trim();
       const matchIso = str.match(/^(\d{4})/);
@@ -113,26 +105,18 @@
       const d = new Date(str);
       if (!isNaN(d.getTime())) return d.getFullYear().toString();
     }
-
-    // 2. Si no tiene fechaSalida, intentar extraer del prefijo numParte (ej: "24-1205" -> "2024", "25-1540" -> "2025", "26-1825" -> "2026")
     if (t.numParte) {
       const matchNumParte = String(t.numParte).match(/^(\d{2})-/);
-      if (matchNumParte) {
-        return `20${matchNumParte[1]}`;
-      }
+      if (matchNumParte) return `20${matchNumParte[1]}`;
     }
-
     return "";
   }
 
-  // Lista de años disponibles: mínimo desde 2024 hasta añoActual + 1 (ej: 2027), más cualquier año en los datos
   const añosDisponibles = $derived.by(() => {
     const set = new Set<string>();
     const minAño = 2024;
     const maxAño = Math.max(añoActualNum + 1, 2027);
-    for (let y = minAño; y <= maxAño; y++) {
-      set.add(y.toString());
-    }
+    for (let y = minAño; y <= maxAño; y++) set.add(y.toString());
     for (const t of tareas || []) {
       const a = obtenerAñoTarea(t);
       if (a) set.add(a);
@@ -142,140 +126,138 @@
 
   const tareasPorAño = $derived.by(() => {
     if (añoSeleccionado === "todos") return tareas || [];
-    return (tareas || []).filter((t) => {
-      const a = obtenerAñoTarea(t);
-      return a === añoSeleccionado;
-    });
+    return (tareas || []).filter((t) => obtenerAñoTarea(t) === añoSeleccionado);
   });
 
-  // ─── Pestañas por área ─────────────────────────────────────────────────────
   let vistaActual = $state("todas");
 
   const vistasArea = [
     { id: "todas", label: "Todas" },
-    { id: "digital", label: "Digital", areaId: "Digital" },
-    { id: "offset", label: "Offset", areaId: "Offset" },
-    { id: "plotter", label: "Plotter", areaId: "Plotter" },
+    { id: "digital", label: "Digital", areaId: "DIGITAL" },
+    { id: "offset", label: "Offset", areaId: "OFFSET" },
+    { id: "plotter", label: "Plotter", areaId: "PLOTTER" },
+    { id: "mimaki", label: "Mimaki", areaId: "MIMAKI" },
     { id: "opx", label: "OPX", areaId: "OPX" },
     { id: "dtf", label: "DTF", areaId: "DTF" },
-    { id: "mimaki", label: "Mimaki", areaId: "Mimaki" },
+    { id: "diseno", label: "Diseño", areaId: "DISEÑO" },
+    { id: "subcontrata", label: "Subcontrata", areaId: "SUBCONTRATA" },
   ];
 
-  const conteosPorArea = $derived.by(() => {
-    const counts: Record<string, number> = { todas: tareasPorAño.length };
-    for (const t of tareasPorAño) {
-      const a = (t.area || "").toLowerCase();
-      counts[a] = (counts[a] || 0) + 1;
-    }
-    return counts;
-  });
-
-  function contarTareasPorVista(vista: (typeof vistasArea)[number]): number {
-    if (vista.id === "todas") return tareasPorAño.length;
-    return conteosPorArea[(vista.areaId || "").toLowerCase()] || 0;
+  function coincideAreaTarea(tareaArea: string | null | undefined, areaId: string): boolean {
+    const tokens = String(tareaArea || "")
+      .toUpperCase()
+      .split("/")
+      .map((s) => s.trim())
+      .filter(Boolean);
+    return tokens.includes(areaId.toUpperCase());
   }
 
-  // ─── Filtrado ──────────────────────────────────────────────────────────────
+  function coincideEstadoFiltro(t: Tarea): boolean {
+    if (filtroEstado === "TODOS") return true;
+    if (filtroEstado === "ACTIVOS") return t.estado !== "Terminado";
+    if (filtroEstado === "URGENTES") {
+      return t.estado !== "Terminado" && (t.prioridad === "Urgente" || t.estado === "Urgente");
+    }
+    return t.estado === filtroEstado;
+  }
+
+  function contarTareasPorVista(vista: (typeof vistasArea)[number]): number {
+    const base = tareasPorAño.filter(coincideEstadoFiltro);
+    if (vista.id === "todas") return base.length;
+    if (!vista.areaId) return 0;
+    return base.filter((t) => coincideAreaTarea(t.area, vista.areaId!)).length;
+  }
+
+  function pesoPrioridad(p: string | null | undefined, estado: string): number {
+    if (p === "Urgente" || estado === "Urgente") return 0;
+    if (p === "Alta") return 1;
+    if (p === "Pausa") return 3;
+    return 2;
+  }
+
   const tareasFiltradas = $derived.by(() => {
     const vistaObj = vistaActual !== "todas" ? vistasArea.find((v) => v.id === vistaActual) : null;
-    const targetArea = vistaObj?.areaId ? vistaObj.areaId.toLowerCase() : null;
+    const targetArea = vistaObj?.areaId || null;
     const query = (busquedaGlobal || "").toLowerCase().trim();
 
-    return tareasPorAño.filter((t) => {
-      if (targetArea && (t.area || "").toLowerCase() !== targetArea) {
-        return false;
-      }
+    const filtradas = tareasPorAño.filter((t) => {
+      if (!coincideEstadoFiltro(t)) return false;
+      if (targetArea && !coincideAreaTarea(t.area, targetArea)) return false;
       if (!query) return true;
       return (
-        t.numParte.toString().includes(query) ||
+        t.numParte.toString().toLowerCase().includes(query) ||
         (t.cliente && t.cliente.toLowerCase().includes(query)) ||
         (t.descripcionGeneral && t.descripcionGeneral.toLowerCase().includes(query)) ||
         (t.area && t.area.toLowerCase().includes(query)) ||
-        (t.estado && t.estado.toLowerCase().includes(query))
+        (t.estado && t.estado.toLowerCase().includes(query)) ||
+        (t.diseñador && t.diseñador.toLowerCase().includes(query))
       );
     });
+
+    if (ordenPor === "fecha") {
+      return [...filtradas].sort((a, b) => {
+        // Terminados al final
+        if (a.estado === "Terminado" && b.estado !== "Terminado") return 1;
+        if (b.estado === "Terminado" && a.estado !== "Terminado") return -1;
+        // Prioridad Urgente primero
+        const pDiff = pesoPrioridad(a.prioridad, a.estado) - pesoPrioridad(b.prioridad, b.estado);
+        if (pDiff !== 0) return pDiff;
+        // Fecha de entrega más próxima primero
+        const fa = a.fechaSalida || "9999-12-31";
+        const fb = b.fechaSalida || "9999-12-31";
+        return fa.localeCompare(fb);
+      });
+    }
+
+    return [...filtradas].sort((a, b) =>
+      String(b.numParte).localeCompare(String(a.numParte), undefined, { numeric: true }),
+    );
   });
 
-  // ─── Paginación ────────────────────────────────────────────────────────────
+  function totalUnidadesTarea(t: Tarea): number {
+    if (!Array.isArray(t.desgloses)) return 0;
+    return t.desgloses.reduce((acc, d) => acc + (Number(d.cantidad) || 0), 0);
+  }
+
   let paginaActual = $state(1);
-  let tareasPorPagina = $state(8);
+  let tareasPorPagina = $state(10);
 
   $effect(() => {
-    // Reset página cuando cambia búsqueda, vista o año
     busquedaGlobal;
     vistaActual;
     añoSeleccionado;
+    filtroEstado;
+    ordenPor;
     tareasPorPagina;
     paginaActual = 1;
   });
 
   const totalTareasFiltradas = $derived(tareasFiltradas.length);
-  const totalPaginas = $derived(
-    Math.max(1, Math.ceil(totalTareasFiltradas / tareasPorPagina)),
-  );
+  const totalPaginas = $derived(Math.max(1, Math.ceil(totalTareasFiltradas / tareasPorPagina)));
   const tareasPaginadas = $derived(
-    tareasFiltradas.slice(
-      (paginaActual - 1) * tareasPorPagina,
-      paginaActual * tareasPorPagina,
-    ),
+    tareasFiltradas.slice((paginaActual - 1) * tareasPorPagina, paginaActual * tareasPorPagina),
   );
-
-  // ─── Selección de filas ────────────────────────────────────────────────────
-  let filasSeleccionadas = $state(new Set<number | string>());
-
-  const todasPaginaSeleccionadas = $derived(
-    tareasPaginadas.length > 0 &&
-      tareasPaginadas.every((t) => filasSeleccionadas.has(t.numParte)),
-  );
-
-  const algunasPaginaSeleccionadas = $derived(
-    tareasPaginadas.some((t) => filasSeleccionadas.has(t.numParte)) &&
-      !todasPaginaSeleccionadas,
-  );
-
-  function toggleSeleccionarTodasPagina() {
-    if (todasPaginaSeleccionadas) {
-      tareasPaginadas.forEach((t) => filasSeleccionadas.delete(t.numParte));
-    } else {
-      tareasPaginadas.forEach((t) => filasSeleccionadas.add(t.numParte));
-    }
-    filasSeleccionadas = new Set(filasSeleccionadas);
-  }
-
-  function toggleSeleccionarFila(numParte: number | string) {
-    if (filasSeleccionadas.has(numParte)) {
-      filasSeleccionadas.delete(numParte);
-    } else {
-      filasSeleccionadas.add(numParte);
-    }
-    filasSeleccionadas = new Set(filasSeleccionadas);
-  }
 </script>
 
-<div class="flex flex-col space-y-4 w-full">
-  <!-- Pestañas de Vista y Selector de Año -->
-  <div class="flex flex-wrap items-center justify-between gap-3 px-1">
-    <!-- Pestañas por Área -->
-    <div
-      class="flex items-center gap-1 bg-gray-100/70 dark:bg-[#1E2228]/60 p-1 rounded-2xl overflow-x-auto"
-    >
+<div class="flex flex-col space-y-3.5 w-full">
+  <!-- Fila 1: Pestañas por Área + Selector de Año -->
+  <div class="flex flex-wrap items-center justify-between gap-3 px-0.5">
+    <div class="flex items-center gap-1 bg-muted/70 p-1 rounded-2xl overflow-x-auto border border-border/60">
       {#each vistasArea as v (v.id)}
         {@const count = contarTareasPorVista(v)}
         <button
           type="button"
           onclick={() => (vistaActual = v.id)}
-          class="flex items-center gap-2 px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer whitespace-nowrap {vistaActual ===
-          v.id
-            ? 'bg-white dark:bg-[#16191D] text-[#1A1D21] dark:text-[#EDF0F3] shadow-xs'
-            : 'text-gray-500 hover:text-gray-900 dark:hover:text-white'}"
+          class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer whitespace-nowrap {vistaActual === v.id
+            ? 'bg-card text-foreground shadow-xs'
+            : 'text-muted-foreground hover:text-foreground'}"
         >
           <span>{v.label}</span>
           {#if count > 0}
             <span
-              class="px-1.5 py-0.5 rounded-full text-[10px] font-bold {vistaActual ===
-              v.id
-                ? 'bg-gray-100 dark:bg-gray-800 text-gray-800 dark:text-[#a4f4cf]'
-                : 'bg-gray-200/60 dark:bg-gray-800/60 text-gray-500'}"
+              class="px-1.5 py-0.5 rounded-full text-[10px] font-bold {vistaActual === v.id
+                ? 'bg-primary/10 text-primary'
+                : 'bg-background/70 text-muted-foreground'}"
             >
               {count}
             </span>
@@ -289,34 +271,28 @@
       <button
         type="button"
         onclick={() => (dropdownAnioAbierto = !dropdownAnioAbierto)}
-        class="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-xl border border-gray-200 dark:border-[#232830] bg-white dark:bg-[#1E2228] text-xs font-semibold hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors cursor-pointer outline-none shadow-xs text-[#1A1D21] dark:text-[#EDF0F3]"
+        class="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-xl border border-border bg-card text-xs font-semibold hover:bg-accent transition-colors cursor-pointer outline-none shadow-2xs text-foreground"
         aria-haspopup="true"
         aria-expanded={dropdownAnioAbierto}
       >
-        <Calendar size={14} class="text-emerald-500" />
+        <Calendar size={14} class="text-primary" />
         <span>{añoSeleccionado === "todos" ? "Todos los años" : `Año ${añoSeleccionado}`}</span>
         <ChevronDown
           size={13}
-          class="text-gray-400 transition-transform duration-200 {dropdownAnioAbierto ? 'rotate-180' : ''}"
+          class="text-muted-foreground transition-transform duration-200 {dropdownAnioAbierto ? 'rotate-180' : ''}"
         />
       </button>
 
       {#if dropdownAnioAbierto}
-        <!-- Backdrop para cerrar al hacer clic fuera -->
         <div
           class="fixed inset-0 z-40 bg-transparent"
           onclick={() => (dropdownAnioAbierto = false)}
           role="presentation"
         ></div>
 
-        <!-- Menú flotante -->
-        <div
-          class="absolute right-0 mt-1.5 w-48 rounded-2xl border border-gray-100 dark:border-[#232830] bg-white dark:bg-[#1E2228] p-1.5 shadow-xl z-50 animate-in fade-in-0 zoom-in-95"
-        >
-          <div class="px-2.5 py-1.5 text-[11px] font-medium text-gray-400 dark:text-gray-500">
-            Filtrar por año
-          </div>
-          <div class="h-px bg-gray-100 dark:bg-[#232830] my-1"></div>
+        <div class="absolute right-0 mt-1.5 w-48 rounded-2xl border border-border bg-popover text-popover-foreground p-1.5 shadow-xl z-50">
+          <div class="px-2.5 py-1.5 text-[11px] font-medium text-muted-foreground">Filtrar por año</div>
+          <div class="h-px bg-border my-1"></div>
 
           <div class="max-h-60 overflow-y-auto space-y-0.5">
             {#each añosDisponibles as año (año)}
@@ -326,22 +302,22 @@
                   añoSeleccionado = año;
                   dropdownAnioAbierto = false;
                 }}
-                class="w-full flex items-center justify-between px-3 py-2 text-xs rounded-xl transition-colors cursor-pointer text-left {añoSeleccionado === año ? 'font-bold text-emerald-600 dark:text-[#a4f4cf] bg-emerald-50/70 dark:bg-emerald-500/10' : 'text-[#1A1D21] dark:text-[#EDF0F3] hover:bg-gray-50 dark:hover:bg-gray-800/60'}"
+                class="w-full flex items-center justify-between px-3 py-2 text-xs rounded-xl transition-colors cursor-pointer text-left {añoSeleccionado === año ? 'font-bold text-primary bg-primary/10' : 'text-foreground hover:bg-accent'}"
               >
                 <div class="flex items-center gap-2">
                   <span>{año}</span>
                   {#if año === añoActual}
-                    <span class="text-[9px] px-1.5 py-0.5 rounded-md bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 font-semibold">Actual</span>
+                    <span class="text-[9px] px-1.5 py-0.5 rounded-md bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 font-semibold">Actual</span>
                   {/if}
                 </div>
                 {#if añoSeleccionado === año}
-                  <Check size={14} class="text-emerald-500" />
+                  <Check size={14} class="text-primary" />
                 {/if}
               </button>
             {/each}
           </div>
 
-          <div class="h-px bg-gray-100 dark:bg-[#232830] my-1"></div>
+          <div class="h-px bg-border my-1"></div>
 
           <button
             type="button"
@@ -349,11 +325,11 @@
               añoSeleccionado = "todos";
               dropdownAnioAbierto = false;
             }}
-            class="w-full flex items-center justify-between px-3 py-2 text-xs rounded-xl transition-colors cursor-pointer text-left {añoSeleccionado === 'todos' ? 'font-bold text-emerald-600 dark:text-[#a4f4cf] bg-emerald-50/70 dark:bg-emerald-500/10' : 'text-[#1A1D21] dark:text-[#EDF0F3] hover:bg-gray-50 dark:hover:bg-gray-800/60'}"
+            class="w-full flex items-center justify-between px-3 py-2 text-xs rounded-xl transition-colors cursor-pointer text-left {añoSeleccionado === 'todos' ? 'font-bold text-primary bg-primary/10' : 'text-foreground hover:bg-accent'}"
           >
             <span>Todos los años</span>
             {#if añoSeleccionado === "todos"}
-              <Check size={14} class="text-emerald-500" />
+              <Check size={14} class="text-primary" />
             {/if}
           </button>
         </div>
@@ -361,280 +337,292 @@
     </div>
   </div>
 
+  <!-- Fila 2: Filtros rápidos de Estado + Ordenación por Entrega / Nº Parte -->
+  <div class="flex flex-wrap items-center justify-between gap-2.5 bg-card border border-border/70 px-3 py-2 rounded-2xl shadow-2xs">
+    <div class="flex items-center gap-1.5 overflow-x-auto">
+      {#each [
+        { id: "ACTIVOS", label: "Solo activos" },
+        { id: "URGENTES", label: "Urgentes" },
+        { id: "Por hacer", label: "Por hacer" },
+        { id: "Imprimiendo", label: "Imprimiendo" },
+        { id: "Manipulado", label: "Manipulado" },
+        { id: "Terminado", label: "Terminados" },
+        { id: "TODOS", label: "Todos" },
+      ] as pill}
+        <button
+          type="button"
+          onclick={() => (filtroEstado = pill.id)}
+          class="px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-all cursor-pointer whitespace-nowrap
+            {filtroEstado === pill.id
+              ? pill.id === 'URGENTES'
+                ? 'bg-rose-600 text-white shadow-2xs'
+                : 'bg-primary text-primary-foreground shadow-2xs'
+              : 'text-muted-foreground hover:text-foreground hover:bg-accent'}"
+        >
+          {pill.label}
+        </button>
+      {/each}
+    </div>
+
+    <button
+      type="button"
+      onclick={() => (ordenPor = ordenPor === "fecha" ? "recientes" : "fecha")}
+      class="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg border border-border bg-muted/40 hover:bg-accent text-[11px] font-semibold text-foreground transition-colors cursor-pointer whitespace-nowrap"
+      title="Cambiar criterio de ordenación"
+    >
+      <ArrowUpDown size={12} class="text-muted-foreground" />
+      <span>{ordenPor === "fecha" ? "Orden: Entrega y Prioridad" : "Orden: Más recientes"}</span>
+    </button>
+  </div>
+
   <!-- Contenedor Principal de la Tabla -->
-  <div
-    class="bg-white dark:bg-[#16191D] rounded-3xl border border-[#E9EBF0] dark:border-[#232830] shadow-sm overflow-hidden flex flex-col"
-  >
+  <div class="bg-card rounded-3xl border border-border shadow-xs overflow-hidden flex flex-col">
     <Table>
       <TableHeader>
         <TableRow>
-          <TableHead class="w-12 px-4">
-            <input
-              type="checkbox"
-              checked={todasPaginaSeleccionadas}
-              indeterminate={algunasPaginaSeleccionadas}
-              onchange={toggleSeleccionarTodasPagina}
-              class="h-4 w-4 rounded border-gray-300 dark:border-gray-700 text-emerald-500 focus:ring-emerald-400 cursor-pointer"
-              aria-label="Seleccionar todas"
-            />
-          </TableHead>
-          <TableHead class="w-44">Estado</TableHead>
-          <TableHead>Descripción</TableHead>
-          <TableHead>Fecha de salida</TableHead>
-          <TableHead>Área</TableHead>
-          <TableHead class="text-right pr-8 w-24">Acciones</TableHead>
+          <TableHead class="w-36 pl-6">Estado</TableHead>
+          <TableHead>Parte / Trabajo</TableHead>
+          <TableHead class="w-32">Prioridad</TableHead>
+          <TableHead class="w-40">Entrega</TableHead>
+          <TableHead class="w-32">Área</TableHead>
+          <TableHead class="text-right pr-6 w-28">Acciones</TableHead>
         </TableRow>
       </TableHeader>
 
       <TableBody>
         {#each tareasPaginadas as tarea (tarea.numParte)}
-          {@const estadosSiguientes = estadosPermitidos(tarea.estado)}
-          <TableRow
-            data-state={filasSeleccionadas.has(tarea.numParte)
-              ? "selected"
-              : undefined}
-          >
-            <TableCell class="px-4">
-              <input
-                type="checkbox"
-                checked={filasSeleccionadas.has(tarea.numParte)}
-                onchange={() => toggleSeleccionarFila(tarea.numParte)}
-                class="h-4 w-4 rounded border-gray-300 dark:border-gray-700 text-emerald-500 focus:ring-emerald-400 cursor-pointer"
-                aria-label="Seleccionar orden"
-              />
-            </TableCell>
-
-            <TableCell>
+          {@const estadoVisible = tarea.estado === "Urgente" ? "Por hacer" : (tarea.estado || "Por hacer")}
+          {@const prioridadVisible = tarea.estado === "Urgente" ? "Urgente" : (tarea.prioridad || "Normal")}
+          {@const venc = evaluarVencimiento(tarea.fechaSalida, estadoVisible)}
+          {@const totalUds = totalUnidadesTarea(tarea)}
+          <TableRow class={venc.tipo === "atrasado" ? "bg-rose-500/[0.03]" : ""}>
+            <TableCell class="pl-6">
               <span
-                class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-xs font-semibold {coloresTextoEstado[
-                  tarea.estado
-                ] || 'text-gray-500 border border-transparent'}"
+                class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-[11px] font-semibold whitespace-nowrap {coloresTextoEstado[
+                  estadoVisible
+                ] || 'bg-muted text-muted-foreground border border-border'}"
               >
-                {#if tarea.estado === "Terminado"}
-                  <!-- Icono relleno verde -->
-                  <CheckCircle2
-                    size={13}
-                    strokeWidth={2}
-                    fill="currentColor"
-                    class="flex-shrink-0 text-green-500 [&_path]:stroke-white [&_circle]:stroke-white/20"
-                  />
-                {:else if tarea.estado === "Por hacer"}
-                  <Loader2
-                    size={13}
-                    strokeWidth={2.5}
-                    class="flex-shrink-0 animate-spin [animation-duration:2s]"
-                  />
-                {:else if tarea.estado === "Imprimiendo"}
-                  <Printer
-                    size={13}
-                    strokeWidth={2}
-                    class="flex-shrink-0 animate-pulse"
-                  />
-                {:else if tarea.estado === "Manipulado"}
+                {#if estadoVisible === "Terminado"}
+                  <CheckCircle2 size={13} strokeWidth={2.2} class="flex-shrink-0 text-emerald-600 dark:text-emerald-400" />
+                {:else if estadoVisible === "Por hacer"}
+                  <Circle size={12} strokeWidth={2.2} class="flex-shrink-0" />
+                {:else if estadoVisible === "Imprimiendo"}
+                  <Printer size={13} strokeWidth={2} class="flex-shrink-0 animate-pulse" />
+                {:else if estadoVisible === "Manipulado"}
                   <Package size={13} strokeWidth={2} class="flex-shrink-0" />
-                {:else if tarea.estado === "Urgente"}
-                  <Flame
-                    size={13}
-                    strokeWidth={2}
-                    class="flex-shrink-0 animate-pulse"
-                  />
                 {:else}
-                  <Circle size={13} strokeWidth={2} class="flex-shrink-0" />
+                  <Loader2 size={13} strokeWidth={2} class="flex-shrink-0" />
                 {/if}
-                {tarea.estado}
+                <span>{estadoVisible}</span>
               </span>
             </TableCell>
 
             <TableCell>
-              <div class="flex flex-col">
-                <span
-                  class="text-xs font-semibold text-[#1A1D21] dark:text-[#EDF0F3] max-w-xl truncate {tarea.estado ===
-                  'Terminado'
-                    ? 'line-through text-gray-400 dark:text-gray-600 font-medium'
-                    : ''}"
-                >
-                  #{tarea.numParte} - {tarea.cliente}
-                </span>
+              <div class="flex flex-col min-w-0">
+                <div class="flex items-center gap-2 min-w-0">
+                  <span
+                    class="text-xs font-semibold text-foreground max-w-md truncate {tarea.estado === 'Terminado'
+                      ? 'line-through text-muted-foreground font-medium'
+                      : ''}"
+                  >
+                    #{tarea.numParte} — {tarea.cliente}
+                  </span>
+                  {#if totalUds > 0}
+                    <span class="text-[10px] font-semibold px-1.5 py-0.5 rounded-md bg-muted text-muted-foreground border border-border whitespace-nowrap">
+                      {totalUds.toLocaleString()} uds
+                    </span>
+                  {/if}
+                </div>
+                {#if tarea.descripcionGeneral}
+                  <span class="text-[11px] text-muted-foreground truncate max-w-lg mt-0.5">
+                    {tarea.descripcionGeneral}
+                  </span>
+                {/if}
               </div>
             </TableCell>
 
-            <TableCell
-              class="text-xs font-semibold text-gray-500 dark:text-gray-400"
-            >
-              {tarea.fechaSalida}
+            <TableCell>
+              {#if estadoVisible === "Terminado"}
+                <span class="text-[11px] font-medium text-muted-foreground/60">—</span>
+              {:else}
+                <span
+                  class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[10px] font-bold uppercase tracking-wider whitespace-nowrap {PRIORIDADES_ESTILOS[
+                    prioridadVisible
+                  ] || PRIORIDADES_ESTILOS.Normal}"
+                >
+                  {#if prioridadVisible === "Urgente"}
+                    <Flame size={11} class="flex-shrink-0" />
+                  {:else if prioridadVisible === "Alta"}
+                    <Flag size={11} class="flex-shrink-0" />
+                  {/if}
+                  <span>{prioridadVisible}</span>
+                </span>
+              {/if}
             </TableCell>
 
             <TableCell>
-              <span
-                class="text-[9px] font-semibold px-2.5 py-1 rounded-lg uppercase tracking-wider bg-gray-50 dark:bg-[#1E2228] text-gray-500 dark:text-gray-400 border border-gray-100 dark:border-[#232830]"
-              >
+              <div class="flex flex-col items-start gap-1">
+                <span class="text-xs font-semibold text-foreground tabular-nums">
+                  {tarea.fechaSalida || "Sin fecha"}
+                </span>
+                {#if venc.etiqueta}
+                  <span class="text-[9px] font-bold px-2 py-0.5 rounded-md uppercase tracking-wider border {venc.clase}">
+                    {venc.etiqueta}
+                  </span>
+                {/if}
+              </div>
+            </TableCell>
+
+            <TableCell>
+              <span class="text-[9px] font-semibold px-2.5 py-1 rounded-lg uppercase tracking-wider bg-muted text-muted-foreground border border-border">
                 {tarea.area}
               </span>
             </TableCell>
 
             <TableCell class="text-right pr-4">
-              <DropdownMenu>
-                <DropdownMenuTrigger
-                  class="inline-flex items-center justify-center p-1.5 rounded-lg text-gray-400 hover:text-gray-900 dark:hover:text-white hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors cursor-pointer outline-none"
-                  title="Opciones"
+              <div class="inline-flex items-center justify-end gap-1">
+                <a
+                  href="/w/{workspace}/parte/{encodeURIComponent(String(tarea.numParte))}/print"
+                  target="_blank"
+                  title="Abrir Ficha Técnica A3"
+                  class="inline-flex items-center justify-center p-1.5 rounded-lg text-muted-foreground hover:text-primary hover:bg-primary/10 transition-colors"
                 >
-                  <MoreHorizontal size={18} strokeWidth={2} />
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" class="w-52">
-                  <!-- Acciones comunes: siempre disponibles -->
-                  <DropdownMenuItem onSelect={() => onEditarTarea(tarea)}>
-                    <Pencil
-                      size={14}
-                      strokeWidth={2}
-                      class="text-gray-500 dark:text-gray-400"
-                    />
-                    <span>Editar tarea</span>
-                  </DropdownMenuItem>
+                  <FileText size={15} strokeWidth={2} />
+                </a>
 
-                  <DropdownMenuItem
-                    onSelect={() => onEliminarTarea(tarea.numParte)}
-                    class="text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30 focus:bg-red-50 dark:focus:bg-red-950/30"
+                <DropdownMenu>
+                  <DropdownMenuTrigger
+                    class="inline-flex items-center justify-center p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-accent transition-colors cursor-pointer outline-none"
+                    title="Opciones del parte"
                   >
-                    <Trash2 size={14} strokeWidth={2} class="text-red-500" />
-                    <span>Eliminar tarea</span>
-                  </DropdownMenuItem>
+                    <MoreHorizontal size={17} strokeWidth={2} />
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end" class="w-56">
+                    <DropdownMenuItem onSelect={() => onEditarTarea(tarea)}>
+                      <Pencil size={14} strokeWidth={2} class="text-muted-foreground" />
+                      <span>Editar parte completo</span>
+                    </DropdownMenuItem>
 
-                  <!-- Cambio de estado: solo si hay estados a los que avanzar -->
-                  {#if estadosSiguientes.length > 0}
                     <DropdownMenuSeparator />
                     <DropdownMenuGroup>
-                      <DropdownMenuLabel>Avanzar estado</DropdownMenuLabel>
-                      {#each estadosSiguientes as estadoOpcion (estadoOpcion)}
-                        <DropdownMenuItem
-                          onSelect={() =>
-                            onActualizarEstadoRapido(
-                              tarea.numParte,
-                              estadoOpcion,
-                            )}
-                        >
+                      <DropdownMenuLabel>Cambiar estado</DropdownMenuLabel>
+                      {#each listaEstados as estadoOpcion (estadoOpcion)}
+                        {#if estadoOpcion !== tarea.estado}
                           {@const IconoOpcion = ICONOS_ESTADO_LUCIDE[estadoOpcion] || Circle}
-                          <IconoOpcion
-                            size={14}
-                            strokeWidth={2}
-                            class="flex-shrink-0
-                              {estadoOpcion === 'Terminado'
-                              ? 'text-emerald-500'
-                              : ''}
-                              {estadoOpcion === 'Imprimiendo'
-                              ? 'text-blue-500'
-                              : ''}
-                              {estadoOpcion === 'Manipulado'
-                              ? 'text-amber-500'
-                              : ''}
-                              {estadoOpcion === 'Urgente'
-                              ? 'text-red-500'
-                              : ''}
-                              {estadoOpcion === 'Por hacer'
-                              ? 'text-gray-400'
-                              : ''}"
-                          />
-                          <span>→ {estadoOpcion}</span>
-                        </DropdownMenuItem>
+                          <DropdownMenuItem
+                            onSelect={() => onActualizarEstadoRapido(tarea.numParte, estadoOpcion)}
+                          >
+                            <IconoOpcion
+                              size={14}
+                              strokeWidth={2}
+                              class="flex-shrink-0
+                                {estadoOpcion === 'Terminado' ? 'text-emerald-500' : ''}
+                                {estadoOpcion === 'Imprimiendo' ? 'text-blue-500' : ''}
+                                {estadoOpcion === 'Manipulado' ? 'text-amber-500' : ''}
+                                {estadoOpcion === 'Por hacer' ? 'text-muted-foreground' : ''}"
+                            />
+                            <span>{estadoOpcion}</span>
+                          </DropdownMenuItem>
+                        {/if}
                       {/each}
                     </DropdownMenuGroup>
-                  {/if}
-                </DropdownMenuContent>
-              </DropdownMenu>
+
+                    <DropdownMenuSeparator />
+                    <DropdownMenuGroup>
+                      <DropdownMenuLabel>Prioridad</DropdownMenuLabel>
+                      {#each LISTA_PRIORIDADES as prio}
+                        {#if prio !== (tarea.prioridad || "Normal")}
+                          <DropdownMenuItem
+                            onSelect={() => onActualizarPrioridadRapida(tarea.numParte, prio)}
+                          >
+                            <Flag
+                              size={13}
+                              class="flex-shrink-0
+                                {prio === 'Urgente' ? 'text-rose-500' : ''}
+                                {prio === 'Alta' ? 'text-amber-500' : ''}
+                                {prio === 'Normal' ? 'text-blue-500' : ''}
+                                {prio === 'Pausa' ? 'text-muted-foreground' : ''}"
+                            />
+                            <span>Prioridad {prio}</span>
+                          </DropdownMenuItem>
+                        {/if}
+                      {/each}
+                    </DropdownMenuGroup>
+
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem
+                      onSelect={() => onEliminarTarea(tarea.numParte)}
+                      class="text-destructive focus:bg-destructive/10"
+                    >
+                      <Trash2 size={14} strokeWidth={2} />
+                      <span>Eliminar parte</span>
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              </div>
             </TableCell>
           </TableRow>
         {:else}
           <TableRow>
-            <TableCell
-              colspan={6}
-              class="px-6 py-12 text-center text-xs font-semibold text-gray-400 dark:text-gray-500"
-            >
-              <SearchX
-                size={24}
-                strokeWidth={1.5}
-                class="mx-auto mb-1 opacity-40"
-              />
-              <span
-                >No se han encontrado órdenes de trabajo que coincidan con tu
-                búsqueda.</span
-              >
+            <TableCell colspan={6} class="px-6 py-12 text-center text-xs font-semibold text-muted-foreground">
+              <SearchX size={24} strokeWidth={1.5} class="mx-auto mb-1 opacity-40" />
+              <span>No hay órdenes que coincidan con los filtros actuales.</span>
             </TableCell>
           </TableRow>
         {/each}
       </TableBody>
     </Table>
 
-    <!-- Footer de Selección y Paginación -->
-    <div
-      class="border-t border-gray-100 dark:border-[#232830] px-6 py-4 flex flex-col sm:flex-row justify-between items-center gap-4 bg-white dark:bg-[#16191D] flex-shrink-0 text-xs"
-    >
-      <div class="text-[11px] font-semibold text-gray-400 dark:text-gray-500">
-        {#if filasSeleccionadas.size > 0}
-          <span class="text-emerald-600 dark:text-emerald-400 font-bold"
-            >{filasSeleccionadas.size}</span
-          >
-          de {totalTareasFiltradas} fila(s) seleccionadas.
-        {:else}
-          Mostrando {totalTareasFiltradas === 0
-            ? 0
-            : (paginaActual - 1) * tareasPorPagina + 1} –
-          {Math.min(paginaActual * tareasPorPagina, totalTareasFiltradas)} de
-          {totalTareasFiltradas} resultados
-        {/if}
+    <!-- Footer de Paginación -->
+    <div class="border-t border-border px-6 py-4 flex flex-col sm:flex-row justify-between items-center gap-4 bg-card flex-shrink-0 text-xs">
+      <div class="text-[11px] font-semibold text-muted-foreground">
+        Mostrando {totalTareasFiltradas === 0 ? 0 : (paginaActual - 1) * tareasPorPagina + 1} –
+        {Math.min(paginaActual * tareasPorPagina, totalTareasFiltradas)} de
+        {totalTareasFiltradas} partes
       </div>
 
       <div class="flex items-center gap-4 flex-wrap justify-end">
-        <!-- Selector de Filas Por Página -->
         <div class="flex items-center gap-2">
-          <span class="text-[11px] font-medium text-gray-400 dark:text-gray-500"
-            >Filas por página:</span
-          >
+          <span class="text-[11px] font-medium text-muted-foreground">Filas:</span>
           <select
             bind:value={tareasPorPagina}
-            class="px-2.5 py-1 text-xs font-semibold rounded-xl border border-gray-200 dark:border-[#232830] bg-white dark:bg-[#1E2228] text-[#1A1D21] dark:text-[#EDF0F3] cursor-pointer outline-none focus:ring-1 focus:ring-emerald-500"
+            class="px-2.5 py-1 text-xs font-semibold rounded-xl border border-border bg-background text-foreground cursor-pointer outline-none"
           >
-            {#each [5, 8, 10, 20, 50] as limit}
+            {#each [8, 10, 20, 50] as limit}
               <option value={limit}>{limit}</option>
             {/each}
           </select>
         </div>
 
-        <!-- Indicador de Página -->
-        <span
-          class="text-xs font-semibold px-3 py-1 bg-gray-100 dark:bg-gray-800 text-gray-900 dark:text-[#a4f4cf] rounded-lg"
-        >
+        <span class="text-xs font-semibold px-3 py-1 bg-muted text-foreground rounded-lg">
           Página {paginaActual} de {totalPaginas}
         </span>
 
-        <!-- Navegación -->
         <div class="flex items-center gap-1">
           <button
             type="button"
             onclick={() => (paginaActual = 1)}
             disabled={paginaActual === 1}
             title="Primera página"
-            class="inline-flex items-center justify-center h-8 w-8 rounded-xl border border-gray-200 dark:border-[#232830] bg-white dark:bg-[#1E2228] hover:bg-gray-50 dark:hover:bg-gray-800 disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
+            class="inline-flex items-center justify-center h-8 w-8 rounded-xl border border-border bg-card hover:bg-accent disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
           >
             <ChevronsLeft size={15} />
           </button>
           <button
             type="button"
-            onclick={() => {
-              if (paginaActual > 1) paginaActual--;
-            }}
+            onclick={() => { if (paginaActual > 1) paginaActual--; }}
             disabled={paginaActual === 1}
             title="Página anterior"
-            class="inline-flex items-center justify-center h-8 w-8 rounded-xl border border-gray-200 dark:border-[#232830] bg-white dark:bg-[#1E2228] hover:bg-gray-50 dark:hover:bg-gray-800 disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
+            class="inline-flex items-center justify-center h-8 w-8 rounded-xl border border-border bg-card hover:bg-accent disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
           >
             <ChevronLeft size={15} />
           </button>
           <button
             type="button"
-            onclick={() => {
-              if (paginaActual < totalPaginas) paginaActual++;
-            }}
+            onclick={() => { if (paginaActual < totalPaginas) paginaActual++; }}
             disabled={paginaActual === totalPaginas}
             title="Página siguiente"
-            class="inline-flex items-center justify-center h-8 w-8 rounded-xl border border-gray-200 dark:border-[#232830] bg-white dark:bg-[#1E2228] hover:bg-gray-50 dark:hover:bg-gray-800 disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
+            class="inline-flex items-center justify-center h-8 w-8 rounded-xl border border-border bg-card hover:bg-accent disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
           >
             <ChevronRight size={15} />
           </button>
@@ -643,7 +631,7 @@
             onclick={() => (paginaActual = totalPaginas)}
             disabled={paginaActual === totalPaginas}
             title="Última página"
-            class="inline-flex items-center justify-center h-8 w-8 rounded-xl border border-gray-200 dark:border-[#232830] bg-white dark:bg-[#1E2228] hover:bg-gray-50 dark:hover:bg-gray-800 disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
+            class="inline-flex items-center justify-center h-8 w-8 rounded-xl border border-border bg-card hover:bg-accent disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
           >
             <ChevronsRight size={15} />
           </button>

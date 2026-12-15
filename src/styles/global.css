@@ -109,3 +109,38 @@
    🌙 DARK MODE CONFIG (Tailwind v4 class strategy)
    ============================================= */
 @custom-variant dark (&:where(.dark, .dark *));
+
+/* =============================================
+   🖨️ AISLAMIENTO DE IMPRESIÓN A4 PARA MODALES COMERCIALES
+   ============================================= */
+@media print {
+  body:has(.documento-imprimible-overlay) {
+    background: #ffffff !important;
+    padding: 0 !important;
+    overflow: visible !important;
+  }
+  body:has(.documento-imprimible-overlay) > *:not(.documento-imprimible-overlay) {
+    display: none !important;
+  }
+  body:has(.documento-imprimible-overlay) div:has(> .documento-imprimible-overlay) > *:not(.documento-imprimible-overlay) {
+    display: none !important;
+  }
+  .documento-imprimible-overlay {
+    position: static !important;
+    inset: auto !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+    backdrop-filter: none !important;
+  }
+  .documento-imprimible-hoja {
+    max-height: none !important;
+    overflow: visible !important;
+    border: none !important;
+    box-shadow: none !important;
+    padding: 0 !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    background: #ffffff !important;
+    color: #111827 !important;
+  }
+}

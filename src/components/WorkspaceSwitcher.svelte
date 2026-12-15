@@ -5,7 +5,6 @@
     Briefcase,
     Receipt,
     ChevronsUpDown,
-    Plus,
   } from "lucide-svelte";
   import {
     DropdownMenu,
@@ -13,7 +12,6 @@
     DropdownMenuContent,
     DropdownMenuItem,
     DropdownMenuLabel,
-    DropdownMenuSeparator,
     DropdownMenuShortcut,
     DropdownMenuGroup,
   } from "./ui/dropdown-menu";
@@ -145,21 +143,6 @@
           </DropdownMenuItem>
         {/each}
       </DropdownMenuGroup>
-
-      <DropdownMenuSeparator class="my-1 border-t border-gray-100 dark:border-[#232830]" />
-
-      <DropdownMenuItem
-        class="gap-2.5 p-2 rounded-xl cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-800/60"
-      >
-        <div
-          class="flex size-6 items-center justify-center rounded-lg border border-dashed border-gray-300 dark:border-gray-700 bg-transparent text-gray-400 flex-shrink-0"
-        >
-          <Plus class="size-3.5" strokeWidth={2.2} />
-        </div>
-        <span class="font-medium text-xs text-gray-500 dark:text-gray-400">
-          Añadir equipo
-        </span>
-      </DropdownMenuItem>
     </DropdownMenuContent>
   </DropdownMenu>
 </div>

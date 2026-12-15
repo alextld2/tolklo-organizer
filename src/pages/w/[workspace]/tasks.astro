@@ -1,47 +1,55 @@
 ---
 // src/pages/w/[workspace]/tasks.astro
-
 import MainLayout from "../../../layouts/MainLayout.astro";
 import ListaTareas from "../../../components/ListaTareas.svelte";
 import { db, Trabajo, DesgloseTrabajo, eq } from "astro:db";
 
-// 2. CAPTURAMOS EL WORKSPACE DESDE LA URL
 const { workspace } = Astro.params;
 
 if (!workspace) {
   return Astro.redirect("/w/produccion");
 }
 
-// 3. CONSULTA RELACIONAL FILTRADA: Traemos solo las filas que corresponden a este espacio
 const filasBD = await db
   .select()
   .from(Trabajo)
   .leftJoin(DesgloseTrabajo, eq(Trabajo.numParte, DesgloseTrabajo.numParte))
-  .where(eq(Trabajo.workspaceId, workspace)); // <-- El filtro maestro añadido aquí
+  .where(eq(Trabajo.workspaceId, workspace));
 
-// 4. AGRUPACIÓN ESTRUCTURADA 1:N (Manteniendo tu lógica intacta)
-const tareasAgrupadas = new Map();
+const tareasAgrupadas = new Map<string, any>();
 
 filasBD.forEach((fila) => {
   const t = fila.Trabajo;
   const d = fila.DesgloseTrabajo;
 
-  // Si es la primera vez que vemos este número de parte, creamos el objeto base
   if (!tareasAgrupadas.has(t.numParte)) {
     tareasAgrupadas.set(t.numParte, {
       numParte: t.numParte,
+      workspaceId: t.workspaceId,
       cliente: t.cliente,
-      descripcionGeneral: t.descripcionGeneral,
+      descripcionGeneral: t.descripcionGeneral || "",
       comercial: t.comercial,
-      estado: t.estado,
-      fechaSalida: t.fechaSalida,
-      area: t.area,
+      diseñador: t.diseñador,
+      estado: t.estado || "Por hacer",
+      prioridad: t.prioridad || (t.estado === "Urgente" ? "Urgente" : "Normal"),
+      fechaSalida: t.fechaSalida || "",
+      area: t.area || "DIGITAL",
       subcontrata: t.subcontrata,
-      desgloses: [], // Inicializamos el array donde meteremos sus productos
+      papelPortada: t.papelPortada,
+      colorPortada: t.colorPortada,
+      papelInterior: t.papelInterior,
+      colorInterior: t.colorInterior,
+      espiralColor: t.espiralColor,
+      wireOColor: t.wireOColor,
+      grapadoTipo: t.grapadoTipo,
+      barnizUVTipo: t.barnizUVTipo,
+      estampingTipo: t.estampingTipo,
+      laminadoTipo: t.laminadoTipo,
+      acabadosJson: t.acabadosJson,
+      desgloses: [],
     });
   }
 
-  // Si la fila de la base de datos contiene un producto válido, lo inyectamos en su tarea
   if (d && d.descripcionProducto) {
     tareasAgrupadas.get(t.numParte).desgloses.push({
       descripcionProducto: d.descripcionProducto,
@@ -50,18 +58,16 @@ filasBD.forEach((fila) => {
   }
 });
 
-// Convertimos el mapa estructurado en un Array limpio y le damos la vuelta (más nuevos primero)
 const trabajosOrdenados = Array.from(tareasAgrupadas.values()).reverse();
 
-// Título dinámico para la pestaña del navegador
 const nombresEspacios: Record<string, string> = {
   produccion: "Imprenta",
   escolar: "Agendas Escolares",
   profesional: "Agendas Profesionales",
 };
-const tituloPagina = nombresEspacios[workspace] || "Tasks";
+const tituloPagina = nombresEspacios[workspace] || "Tareas";
 ---
 
-<MainLayout title={`Control de Tareas - ${tituloPagina}`}>
-  <ListaTareas tareas={trabajosOrdenados} client:load />
+<MainLayout title={`Control de Tareas — ${tituloPagina} · Tolkio Organizer`}>
+  <ListaTareas tareas={trabajosOrdenados} workspace={workspace} client:load />
 </MainLayout>

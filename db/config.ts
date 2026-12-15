@@ -250,7 +250,7 @@ export const Factura = defineTable({
     huellaHash: column.text({ optional: true }), // SHA-256 canónico del registro de alta
     huellaHashAnterior: column.text({ optional: true }), // SHA-256 de la factura inmediatamente anterior (encadenamiento)
     primerRegistro: column.boolean({ optional: true, default: false }),
-    sistemaInformatico: column.text({ default: 'Tolklo Organizer v1.0' }),
+    sistemaInformatico: column.text({ default: 'Tolkio Organizer v1.0' }),
     verifactuEstado: column.text({ default: 'Borrador' }), // Borrador, Sellada_ConHuella, RemitidaAEAT, ExentaRemision
     qrPayload: column.text({ optional: true }), // Texto/URL oficial para el QR de cotejo con la AEAT
     bloqueada: column.boolean({ default: false }), // Inalterabilidad: una vez emitida queda bloqueada contra edición

@@ -1,6 +1,5 @@
 // src/pages/api/eliminar-tarea.ts
-// 1. Añade la 's' al importar si en tu config.ts se llama Desgloses
-import { db, Trabajo, RegistroActividad, DesgloseTrabajo, eq } from 'astro:db'; 
+import { db, Trabajo, RegistroActividad, DesgloseTrabajo, eq } from 'astro:db';
 import type { APIRoute } from 'astro';
 
 export const prerender = false;
@@ -15,25 +14,26 @@ export const POST: APIRoute = async ({ request, locals }) => {
       return new Response(JSON.stringify({ error: 'Falta el ID del parte' }), { status: 400 });
     }
 
-    // 2. Cambia Desglose por Desgloses aquí también
-    await db.delete(DesgloseTrabajo).where(eq(DesgloseTrabajo.numParte, String(targetId)));
-
-    // El resto de tu código de eliminación del Trabajo se queda exactamente igual...
-    await db.delete(Trabajo).where(eq(Trabajo.numParte, String(targetId)));
-
+    const numParteStr = String(targetId).trim();
+    const existentes = await db.select().from(Trabajo).where(eq(Trabajo.numParte, numParteStr));
+    const wsReal = workspaceId || existentes[0]?.workspaceId || 'produccion';
     const usuarioLogueado = locals.user?.name || locals.user?.email || 'Sistema';
 
-    await db.insert(RegistroActividad).values({
-      usuario: usuarioLogueado,
-      workspaceId: workspaceId || 'general',
-      tipo: 'DELETE',
-      accion: 'Eliminar Parte',
-      detalles: `Se eliminó el parte de trabajo #${targetId} y sus líneas de desglose asociadas de la base de datos.`
-    });
+    await db.batch([
+      db.delete(DesgloseTrabajo).where(eq(DesgloseTrabajo.numParte, numParteStr)),
+      db.delete(Trabajo).where(eq(Trabajo.numParte, numParteStr)),
+      db.insert(RegistroActividad).values({
+        usuario: usuarioLogueado,
+        workspaceId: wsReal,
+        tipo: 'delete',
+        accion: 'Eliminar Parte',
+        detalles: `Se eliminó el parte de trabajo #${numParteStr}${existentes[0]?.cliente ? ` (${existentes[0].cliente})` : ''} y sus líneas de desglose.`
+      })
+    ]);
 
     return new Response(JSON.stringify({ success: true }), { status: 200 });
   } catch (error: any) {
     console.error('❌ Error al eliminar tarea en la base de datos:', error);
-    return new Response(JSON.stringify({ error: error.message }), { status: 500 });
+    return new Response(JSON.stringify({ error: 'No se pudo eliminar el parte de trabajo.' }), { status: 500 });
   }
 };

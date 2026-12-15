@@ -1,13 +1,13 @@
 // src/pages/api/facturas/index.ts
-import { db, Factura, LineaFactura, RegistroActividad, eq, desc } from 'astro:db';
+import { db, Factura, LineaFactura, Albaran, RegistroActividad, eq, desc } from 'astro:db';
 import type { APIRoute } from 'astro';
-import { 
-  calcularTotalesDocumento, 
-  generarCodigoDocumento 
+import {
+  calcularTotalesDocumento,
+  generarCodigoDocumento
 } from '$lib/fiscal-utils';
-import { 
-  calcularHuellaVerifactu, 
-  generarQrPayloadVerifactu 
+import {
+  calcularHuellaVerifactu,
+  generarQrPayloadVerifactu
 } from '$lib/verifactu-server';
 import { getConfiguracionFiscalWorkspace } from '$lib/db-utils';
 
@@ -16,18 +16,39 @@ export const prerender = false;
 export const GET: APIRoute = async ({ request }) => {
   try {
     const url = new URL(request.url);
+    const idParam = url.searchParams.get('id');
+
+    if (idParam) {
+      const idNum = Number(idParam);
+      const rows = await db.select().from(Factura).where(eq(Factura.id, idNum));
+      const fac = rows[0];
+      if (!fac) {
+        return new Response(JSON.stringify({ error: 'Factura no encontrada' }), { status: 404 });
+      }
+      const lineas = await db
+        .select()
+        .from(LineaFactura)
+        .where(eq(LineaFactura.facturaId, idNum))
+        .orderBy(LineaFactura.orden);
+
+      return new Response(JSON.stringify({ ok: true, factura: { ...fac, lineas } }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' }
+      });
+    }
+
     const workspaceId = url.searchParams.get('workspace') || 'produccion';
 
     const facturas = workspaceId === 'facturacion'
       ? await db
-          .select()
-          .from(Factura)
-          .orderBy(desc(Factura.id))
+        .select()
+        .from(Factura)
+        .orderBy(desc(Factura.id))
       : await db
-          .select()
-          .from(Factura)
-          .where(eq(Factura.workspaceId, workspaceId))
-          .orderBy(desc(Factura.id));
+        .select()
+        .from(Factura)
+        .where(eq(Factura.workspaceId, workspaceId))
+        .orderBy(desc(Factura.id));
 
     return new Response(JSON.stringify({ facturas }), {
       status: 200,
@@ -77,14 +98,10 @@ export const POST: APIRoute = async ({ request, locals }) => {
       return new Response(JSON.stringify({ error: 'El NIF/CIF del cliente es obligatorio según normativa fiscal' }), { status: 400 });
     }
 
-    // 1. Calcular desglose impositivo
     const totales = calcularTotalesDocumento(lineas, tipoIvaDefecto, tipoRetencionIrpf, tipoRecargoEquivalencia);
-
-    // 2. Obtener configuración fiscal del emisor
     const configFiscal = await getConfiguracionFiscalWorkspace(workspaceId);
     const emisorNif = configFiscal?.nif || 'B18928374';
 
-    // 3. Asignación correlativa atómica con protección ante concurrencia
     let intentos = 0;
     const maxIntentos = 10;
     let nuevaFactura: any = null;
@@ -104,7 +121,6 @@ export const POST: APIRoute = async ({ request, locals }) => {
       nuevoNumero = ultimoNumero + 1;
       numeroFacturaCompleto = generarCodigoDocumento(serie, nuevoNumero);
 
-      // Si se emite directamente, calcular huella SHA-256 Veri*factu encadenada
       let huellaHash: string | null = null;
       let huellaHashAnterior: string | null = null;
       let primerRegistro = false;
@@ -113,7 +129,6 @@ export const POST: APIRoute = async ({ request, locals }) => {
       let bloqueada = false;
 
       if (emitirDirectamente) {
-        // Buscar la última factura formal emitida en la misma serie
         const facturasEmitidasPrevias = existentes.filter(f => f.bloqueada && f.huellaHash);
         if (facturasEmitidasPrevias.length === 0) {
           primerRegistro = true;
@@ -143,7 +158,7 @@ export const POST: APIRoute = async ({ request, locals }) => {
         });
 
         verifactuEstado = 'Sellada_ConHuella';
-        bloqueada = true; // Inalterabilidad
+        bloqueada = true;
       }
 
       try {
@@ -182,7 +197,7 @@ export const POST: APIRoute = async ({ request, locals }) => {
           huellaHash,
           huellaHashAnterior,
           primerRegistro,
-          sistemaInformatico: 'Tolklo Organizer v1.0',
+          sistemaInformatico: 'Tolkio Organizer v1.0',
           verifactuEstado,
           qrPayload,
           bloqueada
@@ -192,11 +207,10 @@ export const POST: APIRoute = async ({ request, locals }) => {
       } catch (insertErr: any) {
         const errorMsg = String(insertErr.message || insertErr);
         if (
-          errorMsg.includes('UNIQUE') || 
-          errorMsg.includes('constraint') || 
+          errorMsg.includes('UNIQUE') ||
+          errorMsg.includes('constraint') ||
           insertErr.code === 'SQLITE_CONSTRAINT'
         ) {
-          // Conflicto de colisión concurrente: reintentamos
           continue;
         }
         throw insertErr;
@@ -208,18 +222,17 @@ export const POST: APIRoute = async ({ request, locals }) => {
     }
 
     const facturaId = nuevaFactura?.id;
+    const opsPost: any[] = [];
 
-    // 6. Insertar Líneas de Factura
     if (facturaId && Array.isArray(lineas)) {
-      for (let i = 0; i < lineas.length; i++) {
-        const item = lineas[i];
-        if (item && item.descripcion) {
+      const filasLineas = lineas
+        .filter((item: any) => item && item.descripcion)
+        .map((item: any, idx: number) => {
           const cantidad = Number(item.cantidad) || 1;
           const precioUnitario = Number(item.precioUnitario) || 0;
           const desc = Number(item.descuentoPorcentaje) || 0;
           const totalLinea = Math.round((cantidad * precioUnitario * (1 - desc / 100)) * 100) / 100;
-
-          await db.insert(LineaFactura).values({
+          return {
             facturaId,
             descripcion: item.descripcion.trim(),
             cantidad,
@@ -227,32 +240,130 @@ export const POST: APIRoute = async ({ request, locals }) => {
             descuentoPorcentaje: desc,
             tipoIva: item.tipoIva || totales.tipoIva,
             totalLinea,
-            orden: i + 1
-          });
-        }
+            orden: idx + 1
+          };
+        });
+
+      if (filasLineas.length > 0) {
+        opsPost.push(db.insert(LineaFactura).values(filasLineas));
       }
     }
 
-    // 7. Registro de Actividad
-    const usuarioLogueado = locals.user?.name || locals.user?.email || 'Sistema';
-    await db.insert(RegistroActividad).values({
-      usuario: usuarioLogueado,
-      workspaceId,
-      tipo: 'CREATE',
-      accion: emitirDirectamente ? 'Emitir Factura Veri*factu' : 'Crear Borrador Factura',
-      detalles: `Factura ${numeroFacturaCompleto} (${cliente}) por ${totales.total.toFixed(2)} €.`
-    });
+    if (albaranIdVinculado && facturaId) {
+      opsPost.push(
+        db.update(Albaran)
+          .set({ facturaIdVinculada: facturaId })
+          .where(eq(Albaran.id, Number(albaranIdVinculado)))
+      );
+    }
 
-    return new Response(JSON.stringify({ 
-      success: true, 
-      factura: nuevaFactura, 
-      numeroFacturaCompleto 
+    const usuarioLogueado = locals.user?.name || locals.user?.email || 'Sistema';
+    opsPost.push(
+      db.insert(RegistroActividad).values({
+        usuario: usuarioLogueado,
+        workspaceId,
+        tipo: 'create',
+        accion: emitirDirectamente ? 'Emitir Factura Veri*factu' : 'Crear Borrador Factura',
+        detalles: `Factura ${numeroFacturaCompleto} (${cliente}) por ${totales.total.toFixed(2)} €.`
+      })
+    );
+
+    await db.batch(opsPost as [any, ...any[]]);
+
+    return new Response(JSON.stringify({
+      success: true,
+      factura: nuevaFactura,
+      numeroFacturaCompleto
     }), {
       status: 201,
       headers: { 'Content-Type': 'application/json' }
     });
   } catch (error: any) {
     console.error('Error al crear factura:', error);
+    return new Response(JSON.stringify({ error: error.message }), { status: 500 });
+  }
+};
+
+export const PATCH: APIRoute = async ({ request, locals }) => {
+  try {
+    const body = await request.json();
+    const { facturaId, nuevoEstado } = body;
+
+    if (!facturaId || !nuevoEstado) {
+      return new Response(JSON.stringify({ error: 'Faltan parámetros (facturaId, nuevoEstado)' }), { status: 400 });
+    }
+
+    const estadosCobroPermitidos = ['Emitida', 'Cobrada'];
+    if (!estadosCobroPermitidos.includes(nuevoEstado)) {
+      return new Response(JSON.stringify({ error: 'Estado de gestión de cobro no permitido' }), { status: 400 });
+    }
+
+    const rows = await db.select().from(Factura).where(eq(Factura.id, Number(facturaId)));
+    const factura = rows[0];
+    if (!factura) {
+      return new Response(JSON.stringify({ error: 'Factura no encontrada' }), { status: 404 });
+    }
+
+    const usuarioLogueado = locals.user?.name || locals.user?.email || 'Sistema';
+
+    await db.batch([
+      db.update(Factura)
+        .set({ estado: nuevoEstado })
+        .where(eq(Factura.id, factura.id)),
+      db.insert(RegistroActividad).values({
+        usuario: usuarioLogueado,
+        workspaceId: factura.workspaceId || 'produccion',
+        tipo: 'update',
+        accion: nuevoEstado === 'Cobrada' ? 'Registrar Cobro Factura' : 'Reabrir Cobro Factura',
+        detalles: `Factura ${factura.numeroFacturaCompleto} marcada como "${nuevoEstado}".`
+      })
+    ]);
+
+    return new Response(JSON.stringify({ ok: true, nuevoEstado }), { status: 200 });
+  } catch (error: any) {
+    console.error('Error al actualizar estado de cobro de factura:', error);
+    return new Response(JSON.stringify({ error: error.message }), { status: 500 });
+  }
+};
+
+export const DELETE: APIRoute = async ({ request, locals }) => {
+  try {
+    const url = new URL(request.url);
+    const idParam = url.searchParams.get('id');
+    if (!idParam) {
+      return new Response(JSON.stringify({ error: 'Falta el ID de la factura' }), { status: 400 });
+    }
+
+    const idNum = Number(idParam);
+    const rows = await db.select().from(Factura).where(eq(Factura.id, idNum));
+    const factura = rows[0];
+    if (!factura) {
+      return new Response(JSON.stringify({ error: 'Factura no encontrada' }), { status: 404 });
+    }
+
+    if (factura.bloqueada) {
+      return new Response(JSON.stringify({
+        error: 'Las facturas emitidas y selladas con Veri*factu son inalterables por ley y no pueden eliminarse.'
+      }), { status: 403 });
+    }
+
+    const usuarioLogueado = locals.user?.name || locals.user?.email || 'Sistema';
+
+    await db.batch([
+      db.delete(LineaFactura).where(eq(LineaFactura.facturaId, idNum)),
+      db.delete(Factura).where(eq(Factura.id, idNum)),
+      db.insert(RegistroActividad).values({
+        usuario: usuarioLogueado,
+        workspaceId: factura.workspaceId || 'produccion',
+        tipo: 'delete',
+        accion: 'Eliminar Borrador Factura',
+        detalles: `Se eliminó el borrador provisional ${factura.numeroFacturaCompleto} (${factura.cliente}).`
+      })
+    ]);
+
+    return new Response(JSON.stringify({ ok: true }), { status: 200 });
+  } catch (error: any) {
+    console.error('Error al eliminar borrador de factura:', error);
     return new Response(JSON.stringify({ error: error.message }), { status: 500 });
   }
 };

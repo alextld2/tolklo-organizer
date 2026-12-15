@@ -14,7 +14,7 @@ export const GET: APIRoute = async ({ request, cookies }) => {
   const url = new URL(request.url);
   const code = url.searchParams.get('code');
   const state = url.searchParams.get('state');
-  
+
   // Leemos la cookie de estado temporal
   const savedState = cookies.get('oauth_state')?.value;
 
@@ -24,10 +24,8 @@ export const GET: APIRoute = async ({ request, cookies }) => {
       JSON.stringify({
         status: "error",
         type: "CSRF_MISMATCH",
-        message: "El state de seguridad recibido no coincide con el guardado en la cookie.",
-        recibido: state || "vacío",
-        guardado: savedState || "vacío"
-      }, null, 2), 
+        message: "La sesión de inicio ha caducado o no es válida. Vuelve a intentarlo desde la pantalla de acceso."
+      }, null, 2),
       { status: 400, headers: { 'Content-Type': 'application/json' } }
     );
   }
@@ -39,13 +37,13 @@ export const GET: APIRoute = async ({ request, cookies }) => {
   // Obtenemos y limpiamos las credenciales de entorno
   const rawClientId = import.meta.env.GOOGLE_CLIENT_ID || process.env.GOOGLE_CLIENT_ID;
   const rawClientSecret = import.meta.env.GOOGLE_CLIENT_SECRET || process.env.GOOGLE_CLIENT_SECRET;
-  
+
   const clientId = limpiarVariable(rawClientId);
   const clientSecret = limpiarVariable(rawClientSecret);
-  
+
   // Unificación de URLs
   let siteUrl = limpiarVariable(
-    import.meta.env.SITE_URL || process.env.SITE_URL || 
+    import.meta.env.SITE_URL || process.env.SITE_URL ||
     import.meta.env.SITE || process.env.SITE ||
     'http://localhost:4321'
   );
@@ -71,8 +69,8 @@ export const GET: APIRoute = async ({ request, cookies }) => {
     if (!tokenResponse.ok) {
       const errorPayload = await tokenResponse.json().catch(() => ({}));
       console.error('❌ ERROR CRÍTICO DEVUELTO POR GOOGLE:', errorPayload);
-      const mensajeDetallado = errorPayload.error_description 
-        ? `${errorPayload.error}: ${errorPayload.error_description}` 
+      const mensajeDetallado = errorPayload.error_description
+        ? `${errorPayload.error}: ${errorPayload.error_description}`
         : JSON.stringify(errorPayload);
       throw new Error(`Google rechazó el canje de tokens. Motivo: "${mensajeDetallado}"`);
     }
@@ -98,8 +96,8 @@ export const GET: APIRoute = async ({ request, cookies }) => {
       try {
         await db.insert(RegistroActividad).values({
           usuario: name || email,
-          workspaceId: 'general',
-          tipo: 'SECURITY_ALERT',
+          workspaceId: 'produccion',
+          tipo: 'delete',
           accion: 'Acceso Bloqueado',
           detalles: `Intento de inicio de sesión con correo ajeno a la empresa: ${email}`
         });
@@ -110,9 +108,9 @@ export const GET: APIRoute = async ({ request, cookies }) => {
       return new Response(
         JSON.stringify({
           status: "denied",
-          message: "Tolklo+ Organizer es de uso exclusivo para cuentas de correo corporativas de @aeroprint.es.",
+          message: "Tolkio Organizer es de uso exclusivo para cuentas de correo corporativas autorizadas (@aeroprint.es).",
           tu_correo: email || "No detectado"
-        }, null, 2), 
+        }, null, 2),
         { status: 403, headers: { 'Content-Type': 'application/json' } }
       );
     }
@@ -123,8 +121,8 @@ export const GET: APIRoute = async ({ request, cookies }) => {
     try {
       await db.insert(RegistroActividad).values({
         usuario: name || email,
-        workspaceId: 'general',
-        tipo: 'AUTH',
+        workspaceId: 'produccion',
+        tipo: 'auth',
         accion: 'Inicio de Sesión',
         detalles: `Acceso concedido correctamente.`
       });
@@ -135,8 +133,9 @@ export const GET: APIRoute = async ({ request, cookies }) => {
     // 🛡️ BYPASS DE COOKIES MUTABLE DE ASTRO
     const headers = new Headers();
     headers.set('Location', `${siteUrl}/w/produccion`);
-    
-    const secureFlag = process.env.NODE_ENV === 'production' ? 'Secure;' : '';
+
+    const isSecure = import.meta.env.PROD || siteUrl.startsWith('https://');
+    const secureFlag = isSecure ? 'Secure;' : '';
     headers.append('Set-Cookie', `oauth_state=; Path=/; Expires=Thu, 01 Jan 1970 00:00:00 GMT; HttpOnly; ${secureFlag} SameSite=Lax`);
     headers.append('Set-Cookie', `session_token=${sessionToken}; Path=/; HttpOnly; ${secureFlag} Max-Age=${60 * 60 * 24 * 7}; SameSite=Lax`);
 
@@ -146,20 +145,12 @@ export const GET: APIRoute = async ({ request, cookies }) => {
     });
 
   } catch (error: any) {
-    // 🛡️ PANTALLA DE DIAGNÓSTICO EN TIEMPO REAL:
-    // Al devolver JSON con un content-type específico, Chrome no puede ocultarlo con su pantalla de error genérica.
+    console.error('❌ Error en callback de Google OAuth:', error);
     return new Response(
       JSON.stringify({
         status: "error",
-        error_message: error.message || "Sin mensaje de error",
-        error_stack: import.meta.env.DEV ? (error.stack || "Sin traza de pila") : undefined,
-        diagnostico: {
-          clientId_leido: clientId ? `SÍ (Inicia en: ${clientId.substring(0, 15)}...)` : "VACÍO",
-          clientSecret_leido: clientSecret ? "SÍ (Oculto por seguridad)" : "VACÍO",
-          calculated_redirectUri: redirectUri,
-          resolved_siteUrl: siteUrl,
-          explicacion: "Este error ocurre en el servidor de Render al procesar la respuesta de Google. Si el error es 'redirect_uri_mismatch', comprueba que has configurado https://tolklo-organizer.onrender.com/api/auth/callback in Google Cloud Console."
-        }
+        error_message: import.meta.env.DEV ? (error.message || "Error de autenticación") : "No se pudo completar el inicio de sesión con Google.",
+        ...(import.meta.env.DEV ? { redirectUri, siteUrl } : {})
       }, null, 2),
       {
         status: 500,

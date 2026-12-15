@@ -12,3 +12,12 @@ export const GET: APIRoute = async () => {
     }
   });
 };
+
+export const HEAD: APIRoute = async () => {
+  return new Response(null, {
+    status: 200,
+    headers: {
+      'Cache-Control': 'no-store, no-cache, must-revalidate'
+    }
+  });
+};

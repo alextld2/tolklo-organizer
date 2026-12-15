@@ -272,7 +272,7 @@
                 <div class="text-right">
                   {#if tareaActual.desgloses && tareaActual.desgloses.length > 0}
                     <div class="font-mono text-2xl md:text-3xl font-black text-amber-400">
-                      {tareaActual.desgloses[0].cantidad.toLocaleString()} unids
+                      {(tareaActual.desgloses[0].cantidad ?? 0).toLocaleString()} unids
                     </div>
                   {:else}
                     <div class="font-mono text-xl font-bold">1 lote</div>
@@ -352,7 +352,7 @@
                 <div class="border-t {temaOscuro ? 'border-neutral-800' : 'border-slate-100'} pt-2.5 flex items-center justify-between text-xs">
                   <span class="font-mono font-bold text-amber-400">
                     {#if item.desgloses && item.desgloses.length > 0}
-                      {item.desgloses[0].cantidad.toLocaleString()} unids
+                      {(item.desgloses[0].cantidad ?? 0).toLocaleString()} unids
                     {:else}
                       1 lote
                     {/if}

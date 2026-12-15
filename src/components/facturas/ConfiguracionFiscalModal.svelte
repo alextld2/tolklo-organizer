@@ -6,7 +6,7 @@
     workspace = "produccion",
     configuracionInicial = null,
     onClose,
-    onSaved
+    onSaved,
   }: {
     abierto: boolean;
     workspace: string;
@@ -15,7 +15,7 @@
     onSaved: () => void;
   } = $props();
 
-  let razonSocial = $state("Gráficas Tolklo S.L.");
+  let razonSocial = $state("Gráficas Tolkio S.L.");
   let nif = $state("B18928374");
   let direccion = $state("C/ Impresores, 14 - Pol. Ind. Juncaril");
   let codigoPostal = $state("18220");
@@ -23,7 +23,7 @@
   let provincia = $state("Granada");
   let pais = $state("España");
   let telefono = $state("+34 958 123 456");
-  let email = $state("administracion@tolklo.es");
+  let email = $state("administracion@tolkio.es");
   let iban = $state("ES76 2100 0418 4502 0005 1234");
   let serieFacturaDefecto = $state("F26");
   let seriePresupuestoDefecto = $state("PRE26");
@@ -33,21 +33,25 @@
 
   $effect(() => {
     if (configuracionInicial) {
-      razonSocial = configuracionInicial.razonSocial || "Gráficas Tolklo S.L.";
+      razonSocial = configuracionInicial.razonSocial || "Gráficas Tolkio S.L.";
       nif = configuracionInicial.nif || "B18928374";
-      direccion = configuracionInicial.direccion || "C/ Impresores, 14 - Pol. Ind. Juncaril";
+      direccion =
+        configuracionInicial.direccion ||
+        "C/ Impresores, 14 - Pol. Ind. Juncaril";
       codigoPostal = configuracionInicial.codigoPostal || "18220";
       ciudad = configuracionInicial.ciudad || "Albolote";
       provincia = configuracionInicial.provincia || "Granada";
       pais = configuracionInicial.pais || "España";
       telefono = configuracionInicial.telefono || "+34 958 123 456";
-      email = configuracionInicial.email || "administracion@tolklo.es";
+      email = configuracionInicial.email || "administracion@tolkio.es";
       iban = configuracionInicial.iban || "ES76 2100 0418 4502 0005 1234";
       serieFacturaDefecto = configuracionInicial.serieFacturaDefecto || "F26";
-      seriePresupuestoDefecto = configuracionInicial.seriePresupuestoDefecto || "PRE26";
+      seriePresupuestoDefecto =
+        configuracionInicial.seriePresupuestoDefecto || "PRE26";
       serieAlbaranDefecto = configuracionInicial.serieAlbaranDefecto || "ALB26";
       ivaDefecto = configuracionInicial.ivaDefecto ?? 21;
-      modoVerifactu = configuracionInicial.modoVerifactu || "SIF_ENCADENAMIENTO";
+      modoVerifactu =
+        configuracionInicial.modoVerifactu || "SIF_ENCADENAMIENTO";
     }
   });
 
@@ -77,8 +81,8 @@
           seriePresupuestoDefecto,
           serieAlbaranDefecto,
           ivaDefecto,
-          modoVerifactu
-        })
+          modoVerifactu,
+        }),
       });
 
       if (res.ok) {
@@ -96,16 +100,28 @@
 </script>
 
 {#if abierto}
-  <div class="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-background/80 backdrop-blur-xs font-sans animate-fade-in">
-    <div class="bg-card text-card-foreground border border-border rounded-2xl sm:rounded-3xl p-6 sm:p-8 w-full max-w-2xl shadow-2xl relative max-h-[92vh] overflow-y-auto">
-      <div class="flex items-center justify-between border-b border-border/80 pb-4 mb-5">
+  <div
+    class="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-background/80 backdrop-blur-xs font-sans animate-fade-in"
+  >
+    <div
+      class="bg-card text-card-foreground border border-border rounded-2xl sm:rounded-3xl p-6 sm:p-8 w-full max-w-2xl shadow-2xl relative max-h-[92vh] overflow-y-auto"
+    >
+      <div
+        class="flex items-center justify-between border-b border-border/80 pb-4 mb-5"
+      >
         <div class="flex items-center gap-3">
-          <div class="w-10 h-10 rounded-xl bg-primary/10 text-primary flex items-center justify-center flex-shrink-0">
+          <div
+            class="w-10 h-10 rounded-xl bg-primary/10 text-primary flex items-center justify-center flex-shrink-0"
+          >
             <Building2 class="w-5 h-5" />
           </div>
           <div>
-            <h2 class="text-lg font-bold tracking-tight text-foreground">Datos Fiscales de la Empresa</h2>
-            <p class="text-xs text-muted-foreground">Emisor fiscal y parámetros normativos Veri*factu (RD 1007/2023)</p>
+            <h2 class="text-lg font-bold tracking-tight text-foreground">
+              Datos Fiscales de la Empresa
+            </h2>
+            <p class="text-xs text-muted-foreground">
+              Emisor fiscal y parámetros normativos Veri*factu (RD 1007/2023)
+            </p>
           </div>
         </div>
 
@@ -119,22 +135,33 @@
       </div>
 
       {#if mensaje}
-        <div class="mb-4 p-3 bg-destructive/10 text-destructive text-xs rounded-xl font-medium">
+        <div
+          class="mb-4 p-3 bg-destructive/10 text-destructive text-xs rounded-xl font-medium"
+        >
           {mensaje}
         </div>
       {/if}
 
       <div class="space-y-4 text-xs">
-        <div class="bg-emerald-500/10 border border-emerald-500/20 p-3.5 rounded-xl flex items-start gap-3">
+        <div
+          class="bg-emerald-500/10 border border-emerald-500/20 p-3.5 rounded-xl flex items-start gap-3"
+        >
           <ShieldCheck class="w-5 h-5 text-emerald-600 flex-shrink-0 mt-0.5" />
           <div class="text-[11px] text-emerald-950 dark:text-emerald-200">
-            <span class="font-bold">Cumplimiento Normativo Veri*factu:</span> Todos los datos del emisor registrados aquí se utilizarán para la construcción de la huella digital SHA-256 encadenada y la URL del código QR de cotejo en la AEAT.
+            <span class="font-bold">Cumplimiento Normativo Veri*factu:</span> Todos
+            los datos del emisor registrados aquí se utilizarán para la construcción
+            de la huella digital SHA-256 encadenada y la URL del código QR de cotejo
+            en la AEAT.
           </div>
         </div>
 
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <label class="block">
-            <span class="block text-[11px] font-semibold text-muted-foreground uppercase tracking-wider mb-1">Razón Social *</span>
+            <span
+              class="block text-[11px] font-semibold text-muted-foreground uppercase tracking-wider mb-1"
+            >
+              Razón Social *
+            </span>
             <input
               type="text"
               bind:value={razonSocial}
@@ -142,7 +169,11 @@
             />
           </label>
           <label class="block">
-            <span class="block text-[11px] font-semibold text-muted-foreground uppercase tracking-wider mb-1">NIF / CIF Emisor *</span>
+            <span
+              class="block text-[11px] font-semibold text-muted-foreground uppercase tracking-wider mb-1"
+            >
+              NIF / CIF Emisor *
+            </span>
             <input
               type="text"
               bind:value={nif}
@@ -153,7 +184,11 @@
 
         <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <label class="block sm:col-span-2">
-            <span class="block text-[11px] font-semibold text-muted-foreground uppercase tracking-wider mb-1">Dirección Fiscal</span>
+            <span
+              class="block text-[11px] font-semibold text-muted-foreground uppercase tracking-wider mb-1"
+            >
+              Dirección Fiscal
+            </span>
             <input
               type="text"
               bind:value={direccion}
@@ -161,7 +196,11 @@
             />
           </label>
           <label class="block">
-            <span class="block text-[11px] font-semibold text-muted-foreground uppercase tracking-wider mb-1">Código Postal</span>
+            <span
+              class="block text-[11px] font-semibold text-muted-foreground uppercase tracking-wider mb-1"
+            >
+              Código Postal
+            </span>
             <input
               type="text"
               bind:value={codigoPostal}
@@ -172,7 +211,11 @@
 
         <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <label class="block">
-            <span class="block text-[11px] font-semibold text-muted-foreground uppercase tracking-wider mb-1">Ciudad / Población</span>
+            <span
+              class="block text-[11px] font-semibold text-muted-foreground uppercase tracking-wider mb-1"
+            >
+              Ciudad / Población
+            </span>
             <input
               type="text"
               bind:value={ciudad}
@@ -180,7 +223,11 @@
             />
           </label>
           <label class="block">
-            <span class="block text-[11px] font-semibold text-muted-foreground uppercase tracking-wider mb-1">Provincia</span>
+            <span
+              class="block text-[11px] font-semibold text-muted-foreground uppercase tracking-wider mb-1"
+            >
+              Provincia
+            </span>
             <input
               type="text"
               bind:value={provincia}
@@ -188,7 +235,11 @@
             />
           </label>
           <label class="block">
-            <span class="block text-[11px] font-semibold text-muted-foreground uppercase tracking-wider mb-1">País</span>
+            <span
+              class="block text-[11px] font-semibold text-muted-foreground uppercase tracking-wider mb-1"
+            >
+              País
+            </span>
             <input
               type="text"
               bind:value={pais}
@@ -199,7 +250,11 @@
 
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <label class="block">
-            <span class="block text-[11px] font-semibold text-muted-foreground uppercase tracking-wider mb-1">IBAN de Cobro Bancario</span>
+            <span
+              class="block text-[11px] font-semibold text-muted-foreground uppercase tracking-wider mb-1"
+            >
+              IBAN de Cobro Bancario
+            </span>
             <input
               type="text"
               bind:value={iban}
@@ -207,7 +262,11 @@
             />
           </label>
           <label class="block">
-            <span class="block text-[11px] font-semibold text-muted-foreground uppercase tracking-wider mb-1">Email Facturación</span>
+            <span
+              class="block text-[11px] font-semibold text-muted-foreground uppercase tracking-wider mb-1"
+            >
+              Email Facturación
+            </span>
             <input
               type="email"
               bind:value={email}
@@ -217,9 +276,15 @@
         </div>
 
         <!-- Series y Sistema Verifactu -->
-        <div class="border-t border-border pt-4 mt-2 grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <div
+          class="border-t border-border pt-4 mt-2 grid grid-cols-1 sm:grid-cols-3 gap-3"
+        >
           <label class="block">
-            <span class="block text-[11px] font-semibold text-muted-foreground uppercase tracking-wider mb-1">Serie Facturas</span>
+            <span
+              class="block text-[11px] font-semibold text-muted-foreground uppercase tracking-wider mb-1"
+            >
+              Serie Facturas
+            </span>
             <input
               type="text"
               bind:value={serieFacturaDefecto}
@@ -227,17 +292,29 @@
             />
           </label>
           <label class="block">
-            <span class="block text-[11px] font-semibold text-muted-foreground uppercase tracking-wider mb-1">Modo Veri*factu</span>
+            <span
+              class="block text-[11px] font-semibold text-muted-foreground uppercase tracking-wider mb-1"
+            >
+              Modo Veri*factu
+            </span>
             <select
               bind:value={modoVerifactu}
               class="w-full bg-card border border-border rounded-xl px-3.5 py-2 font-medium text-foreground outline-none focus:border-primary"
             >
-              <option value="SIF_ENCADENAMIENTO">SIF con Hash Encriptado (Inalterable)</option>
-              <option value="VERIFACTU_REMISIÓN">Veri*factu Remisión AEAT</option>
+              <option value="SIF_ENCADENAMIENTO">
+                SIF con Hash Encriptado (Inalterable)
+              </option>
+              <option value="VERIFACTU_REMISIÓN">
+                Veri*factu Remisión AEAT
+              </option>
             </select>
           </label>
           <label class="block">
-            <span class="block text-[11px] font-semibold text-muted-foreground uppercase tracking-wider mb-1">IVA por Defecto (%)</span>
+            <span
+              class="block text-[11px] font-semibold text-muted-foreground uppercase tracking-wider mb-1"
+            >
+              IVA por Defecto (%)
+            </span>
             <input
               type="number"
               bind:value={ivaDefecto}
@@ -247,7 +324,9 @@
         </div>
       </div>
 
-      <div class="flex items-center justify-end gap-3 mt-6 pt-4 border-t border-border">
+      <div
+        class="flex items-center justify-end gap-3 mt-6 pt-4 border-t border-border"
+      >
         <button
           type="button"
           onclick={onClose}

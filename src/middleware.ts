@@ -24,13 +24,14 @@ export const onRequest = defineMiddleware(async (context, next) => {
 
     const isPublicRoute = 
       pathname === '/login' || 
+      pathname === '/api/health' ||
       pathname.startsWith('/api/auth/') || 
       pathname.startsWith('/_astro/') ||
       pathname.startsWith('/favicon') ||
       pathname === '/robots.txt';
 
     // 🛡️ REGLA 1: Rutas de API protegidas devuelven 401 si no hay sesión
-    if (!user && pathname.startsWith('/api/') && !pathname.startsWith('/api/auth/')) {
+    if (!user && pathname.startsWith('/api/') && !pathname.startsWith('/api/auth/') && pathname !== '/api/health') {
       return new Response(
         JSON.stringify({ error: 'No autorizado. Sesión no válida o expirada.' }),
         { status: 401, headers: { 'Content-Type': 'application/json' } }

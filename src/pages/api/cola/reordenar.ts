@@ -13,26 +13,37 @@ export const POST: APIRoute = async ({ request, locals }) => {
       return new Response(JSON.stringify({ error: 'Lista de posiciones vacía o inválida' }), { status: 400 });
     }
 
-    // Actualizamos cada tarea en orden
+    const operaciones: any[] = [];
+
     for (const item of items) {
       if (item.numParte !== undefined && item.ordenCola !== undefined) {
-        await db.update(Trabajo)
-          .set({ ordenCola: Number(item.ordenCola) })
-          .where(eq(Trabajo.numParte, String(item.numParte)));
+        operaciones.push(
+          db.update(Trabajo)
+            .set({ ordenCola: Number(item.ordenCola) })
+            .where(eq(Trabajo.numParte, String(item.numParte)))
+        );
       }
+    }
+
+    if (operaciones.length === 0) {
+      return new Response(JSON.stringify({ error: 'No hay elementos válidos para reordenar' }), { status: 400 });
     }
 
     const usuarioLogueado = locals.user?.name || locals.user?.email || 'Encargado Taller';
 
-    await db.insert(RegistroActividad).values({
-      usuario: usuarioLogueado,
-      workspaceId: workspaceId || 'produccion',
-      tipo: 'UPDATE',
-      accion: 'Reordenar Cola',
-      detalles: `Se actualizó el orden de ejecución de ${items.length} trabajos en la cola del taller.`
-    });
+    operaciones.push(
+      db.insert(RegistroActividad).values({
+        usuario: usuarioLogueado,
+        workspaceId: workspaceId || 'produccion',
+        tipo: 'update',
+        accion: 'Reordenar Cola',
+        detalles: `Se actualizó el orden de ejecución de ${operaciones.length} trabajos en la cola del taller.`
+      })
+    );
 
-    return new Response(JSON.stringify({ success: true, actualizados: items.length }), { status: 200 });
+    await db.batch(operaciones as [any, ...any[]]);
+
+    return new Response(JSON.stringify({ success: true, actualizados: operaciones.length - 1 }), { status: 200 });
   } catch (error: any) {
     console.error('❌ Error al reordenar cola:', error);
     return new Response(JSON.stringify({ error: error.message }), { status: 500 });

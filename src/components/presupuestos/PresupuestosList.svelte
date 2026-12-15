@@ -19,20 +19,28 @@
     ChevronDown,
     X,
     ExternalLink,
-    Pencil
+    Pencil,
+    Eye
   } from "lucide-svelte";
   import { formatEuro, formatFechaES } from "$lib/fiscal-utils";
   import NuevoPresupuestoModal from "./NuevoPresupuestoModal.svelte";
   import CalculadorEscandalloModal from "./CalculadorEscandalloModal.svelte";
   import EnviarPresupuestoModal from "./EnviarPresupuestoModal.svelte";
+  import DetallePresupuestoModal from "./DetallePresupuestoModal.svelte";
 
   let {
     presupuestosIniciales = [],
+    configuracionFiscal = null,
     workspace = "produccion"
   }: {
     presupuestosIniciales: any[];
+    configuracionFiscal?: any;
     workspace: string;
   } = $props();
+
+  let tallerWs = $derived(workspace === "facturacion" ? "produccion" : workspace);
+  let presupuestoDetalle = $state<any>(null);
+  let modalDetalleAbierto = $state(false);
 
   let presupuestos = $state<any[]>([]);
 
@@ -309,7 +317,7 @@
       <div class="flex items-center gap-2 self-end sm:self-center">
         {#if feedbackExitoParte.numParte}
           <a
-            href={`/w/${workspace}/parte/${feedbackExitoParte.numParte}/print`}
+            href={`/w/${tallerWs}/parte/${feedbackExitoParte.numParte}/print`}
             target="_blank"
             class="px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl font-bold transition-all shadow-xs inline-flex items-center gap-1.5 text-xs no-underline"
             title="Abrir hoja de ruta A3 de producción técnica"
@@ -319,7 +327,7 @@
           </a>
         {/if}
         <a
-          href={`/w/${workspace}`}
+          href={`/w/${tallerWs}/cola`}
           class="px-3 py-1.5 bg-card hover:bg-accent border border-border text-foreground rounded-xl font-semibold transition-all text-xs no-underline"
         >
           Cola de Taller
@@ -440,7 +448,7 @@
                   <span class="font-bold text-foreground">{presupuesto.codigo}</span>
                   {#if presupuesto.numParteTrabajoVinculado}
                     <a
-                      href={`/w/${workspace}/parte/${presupuesto.numParteTrabajoVinculado}/print`}
+                      href={`/w/${tallerWs}/parte/${presupuesto.numParteTrabajoVinculado}/print`}
                       target="_blank"
                       class="text-[10px] text-emerald-600 dark:text-emerald-400 font-bold inline-flex items-center gap-1 hover:underline mt-0.5"
                       title="Ver Ficha Técnica A3 de taller"
@@ -575,10 +583,24 @@
               <td class="p-3.5 text-right pr-5">
                 <div class="inline-flex items-center gap-1.5">
                   
+                  <!-- Ver e imprimir Presupuesto A4 -->
+                  <button
+                    type="button"
+                    title="Ver e imprimir Presupuesto en A4 / PDF"
+                    onclick={() => {
+                      presupuestoDetalle = presupuesto;
+                      modalDetalleAbierto = true;
+                    }}
+                    class="px-2 py-1 text-[11px] font-semibold rounded-lg bg-muted/60 hover:bg-accent border border-border transition-colors flex items-center gap-1 cursor-pointer"
+                  >
+                    <Eye class="w-3 h-3" />
+                    <span>PDF</span>
+                  </button>
+
                   <!-- Conexión directa a Taller si ya tiene Parte -->
                   {#if presupuesto.numParteTrabajoVinculado}
                     <a
-                      href={`/w/${workspace}/parte/${presupuesto.numParteTrabajoVinculado}/print`}
+                      href={`/w/${tallerWs}/parte/${presupuesto.numParteTrabajoVinculado}/print`}
                       target="_blank"
                       title="Ver e imprimir Ficha Técnica A3 de taller"
                       class="px-2.5 py-1 text-[11px] font-semibold rounded-lg bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border border-emerald-500/25 hover:bg-emerald-500/20 transition-all flex items-center gap-1 no-underline"
@@ -766,4 +788,14 @@
     presupuestoAEnviar = null;
   }}
   onEnviado={recargarPresupuestos}
+/>
+
+<DetallePresupuestoModal
+  abierto={modalDetalleAbierto}
+  presupuesto={presupuestoDetalle}
+  {configuracionFiscal}
+  onClose={() => {
+    modalDetalleAbierto = false;
+    presupuestoDetalle = null;
+  }}
 />

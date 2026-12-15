@@ -190,7 +190,8 @@ export default async function seed() {
       comercial: 'Jesus',
       diseñador: 'Iván',
       fechaSalida: '2026-06-28',
-      estado: 'Urgente',
+      estado: 'Imprimiendo',
+      prioridad: 'Urgente',
       area: 'Mimaki',
       subcontrata: null
     },

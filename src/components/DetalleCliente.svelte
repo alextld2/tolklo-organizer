@@ -1,6 +1,41 @@
 <script lang="ts">
   import { fly, slide, fade } from "svelte/transition";
   import { cubicOut } from "svelte/easing";
+  import {
+    ArrowLeft,
+    MapPin,
+    ChevronDown,
+    Handshake,
+    Printer,
+    Trash2,
+    Phone,
+    Plus,
+    X,
+    Loader2,
+    FolderOpen,
+    CheckCircle2,
+    Package,
+    Flame,
+    Circle,
+    User,
+    Palette,
+    Layers,
+    ListOrdered,
+  } from "lucide-svelte";
+
+  export let nombreCliente: string = "";
+  export let workspace: string = "produccion";
+  export let trabajos: Array<{
+    numParte: string | number;
+    descripcionGeneral?: string | null;
+    comercial?: string | null;
+    diseñador?: string | null;
+    estado: string;
+    fechaSalida: string;
+    area: string;
+    subcontrata?: string | null;
+    desgloses?: Array<{ descripcionProducto: string; cantidad: number }>;
+  }> = [];
 
   // --- GESTIÓN DE DIRECCIONES (MODAL) ---
   let mostrarModalDirecciones = false;
@@ -59,7 +94,7 @@
       const resp = await fetch("/api/direcciones/delete", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id }),
+        body: JSON.stringify({ id, workspaceId: workspace }),
       });
 
       if (resp.ok) {
@@ -126,6 +161,7 @@
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           cliente: nombreCliente,
+          workspaceId: workspace,
           ...nuevaDireccion,
         }),
       });
@@ -145,205 +181,137 @@
     }
   }
 
-  export let nombreCliente: string = "";
-  export let trabajos: Array<{
-    numParte: number;
-    descripcionGeneral: string;
-    estado: string;
-    fechaSalida: string;
-    area: string;
-    subcontrata: string | null;
-  }> = [];
-
-  // --- CONFIGURACIÓN DE AVATAR INTEGRADO EN MODO OSCURO ---
-  const paletaAvatares = [
-    {
-      bg: "bg-sky-50 dark:bg-sky-500/10",
-      texto: "text-sky-600 dark:text-sky-400",
-      borde: "border-sky-100 dark:border-sky-500/20",
-    },
-    {
-      bg: "bg-emerald-50 dark:bg-emerald-500/10",
-      texto: "text-emerald-600 dark:text-emerald-400",
-      borde: "border-emerald-100 dark:border-emerald-500/20",
-    },
-    {
-      bg: "bg-purple-50 dark:bg-purple-500/10",
-      texto: "text-purple-600 dark:text-purple-400",
-      borde: "border-purple-100 dark:border-purple-500/20",
-    },
-    {
-      bg: "bg-amber-50 dark:bg-amber-500/10",
-      texto: "text-amber-600 dark:text-amber-400",
-      borde: "border-amber-100 dark:border-amber-500/20",
-    },
-    {
-      bg: "bg-rose-50 dark:bg-rose-500/10",
-      texto: "text-rose-600 dark:text-rose-400",
-      borde: "border-rose-100 dark:border-rose-500/20",
-    },
-    {
-      bg: "bg-indigo-50 dark:bg-indigo-500/10",
-      texto: "text-indigo-600 dark:text-indigo-400",
-      borde: "border-indigo-100 dark:border-indigo-500/20",
-    },
-  ];
-
-  function obtenerColorAvatar(nombre: string) {
-    const inicial = nombre.charAt(0).toUpperCase();
-    const codigoChar = inicial.charCodeAt(0);
-    return paletaAvatares[codigoChar % paletaAvatares.length];
+  function extraerAñoTrabajo(t: any): string {
+    if (t.fechaSalida) {
+      const s = String(t.fechaSalida).trim();
+      const mIso = s.match(/^(\d{4})/);
+      if (mIso) return mIso[1];
+      const mEs = s.match(/(\d{4})$/);
+      if (mEs) return mEs[1];
+      const d = new Date(s);
+      if (!isNaN(d.getTime())) return d.getFullYear().toString();
+    }
+    const mParte = String(t.numParte || "").match(/^(\d{2})-/);
+    if (mParte) return `20${mParte[1]}`;
+    return new Date().getFullYear().toString();
   }
 
-  $: avatar = obtenerColorAvatar(nombreCliente);
-
-  // 🔥 NUEVO: Generamos un identificador único limpio para el Morphing (Ej: "ayuntamiento-de-granada")
-  $: clienteSlug = nombreCliente.toLowerCase().replace(/[^a-z0-9]/g, "-");
-
-  // --- LOGICA DE EXTRACCIÓN DE AÑOS DISPONIBLES ---
-  const añosDisponibles = [
-    ...new Set(
-      trabajos.map((t) => {
-        return t.fechaSalida
-          ? new Date(t.fechaSalida).getFullYear().toString()
-          : new Date().getFullYear().toString();
-      }),
-    ),
+  $: añosDisponibles = [
+    ...new Set(trabajos.map((t) => extraerAñoTrabajo(t))),
   ].sort((a, b) => b.localeCompare(a));
 
-  let añoSeleccionado =
-    añosDisponibles[0] || new Date().getFullYear().toString();
+  let añoSeleccionado = "TODOS";
 
-  // --- MÉTRICAS UNIFICADAS ---
   $: totalTrabajosHistoricos = trabajos.length;
 
-  $: trabajosFiltradosPorAño = trabajos
-    .filter((t) => {
-      const añoTrabajo = t.fechaSalida
-        ? new Date(t.fechaSalida).getFullYear().toString()
-        : "";
-      return añoTrabajo === añoSeleccionado;
-    })
-    .sort((a, b) => b.numParte - a.numParte);
+  $: trabajosFiltradosPorAño = [...trabajos]
+    .filter((t) => añoSeleccionado === "TODOS" || extraerAñoTrabajo(t) === añoSeleccionado)
+    .sort((a, b) =>
+      String(b.numParte).localeCompare(String(a.numParte), undefined, {
+        numeric: true,
+      }),
+    );
 
-  const coloresEstado = {
+  const coloresEstado: Record<string, string> = {
     Terminado:
-      "text-emerald-600 dark:text-emerald-400 bg-emerald-50/50 dark:bg-emerald-500/5 border border-emerald-100 dark:border-emerald-500/10",
+      "text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 border border-emerald-500/20",
     Imprimiendo:
-      "text-blue-600 dark:text-blue-400 bg-blue-50/50 dark:bg-blue-500/5 border border-blue-100 dark:border-blue-500/10",
+      "text-blue-600 dark:text-blue-400 bg-blue-500/10 border border-blue-500/20",
     Manipulado:
-      "text-amber-600 dark:text-amber-400 bg-amber-50/50 dark:bg-amber-500/5 border border-amber-100 dark:border-amber-500/10",
+      "text-amber-600 dark:text-amber-400 bg-amber-500/10 border border-amber-500/20",
     Urgente:
-      "text-red-600 dark:text-red-400 bg-red-50/60 dark:bg-red-500/5 border border-red-100 dark:border-red-500/20 font-semibold animate-pulse",
+      "text-rose-600 dark:text-rose-400 bg-rose-500/10 border border-rose-500/25 font-semibold animate-pulse",
     "Por hacer":
-      "text-gray-500 dark:text-gray-400 bg-gray-50 dark:bg-[#1E2228] border border-gray-100 dark:border-[#232830]",
+      "text-muted-foreground bg-muted border border-border",
   };
 
-  const iconosEstado = {
-    Terminado: "check_circle",
-    Imprimiendo: "print",
-    Manipulado: "precision_manufacturing",
-    Urgente: "bolt",
-    "Por hacer": "radio_button_unchecked",
-  };
+  let parteExpandido: string | number | null = null;
 
-  let parteExpandido: number | null = null;
-
-  function toggleAcordeon(numParte: number) {
+  function toggleAcordeon(numParte: string | number) {
     parteExpandido = parteExpandido === numParte ? null : numParte;
   }
 </script>
 
-<div
-  class="w-full font-sans flex flex-col h-full space-y-5 text-foreground"
->
-  <!-- BOTÓN DE RETORNO AL PANEL GLOBAL -->
+<div class="w-full font-sans flex flex-col h-full space-y-5 text-foreground">
   <div class="flex items-center flex-shrink-0 pt-1">
-    <button
-      type="button"
-      on:click={() => window.history.back()}
-      class="flex items-center gap-1.5 text-xs font-semibold text-muted-foreground hover:text-primary transition-colors group cursor-pointer bg-transparent border-none p-0 outline-none"
+    <a
+      href="/w/{workspace}/clients"
+      class="inline-flex items-center gap-1.5 text-xs font-semibold text-muted-foreground hover:text-primary transition-colors group no-underline"
     >
-      <span
-        class="material-symbols-rounded text-lg transition-transform group-hover:-translate-x-1"
-        style="font-variation-settings: 'wght' 300;">arrow_back</span
-      >
-      <span>Volver al listado de clientes</span>
-    </button>
+      <ArrowLeft class="w-4 h-4 transition-transform group-hover:-translate-x-1" />
+      <span>Volver al directorio de clientes</span>
+    </a>
   </div>
 
-  <!-- CABECERA DE SOCIO COMERCIAL -->
+  <!-- CABECERA DE CLIENTE -->
   <div
-    style="view-transition-name: cliente-card-{clienteSlug};"
     class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-card border border-border p-6 rounded-3xl shadow-xs flex-shrink-0 transition-colors"
   >
-    <div class="flex items-center gap-4">
+    <div class="flex items-center gap-4 min-w-0">
       <div
-        style="view-transition-name: cliente-avatar-{clienteSlug};"
-        class="w-14 h-14 rounded-2xl flex items-center justify-center font-semibold text-xl border border-primary/20 bg-primary/10 text-primary shadow-xs flex-shrink-0 transition-transform hover:scale-105 duration-300"
+        class="w-14 h-14 rounded-2xl flex items-center justify-center font-semibold text-xl border border-primary/20 bg-primary/10 text-primary shadow-xs flex-shrink-0"
       >
         {nombreCliente.charAt(0).toUpperCase()}
       </div>
 
-      <div class="space-y-0.5">
+      <div class="space-y-0.5 min-w-0">
         <div class="flex items-center gap-2.5 flex-wrap">
-          <h1
-            class="text-2xl font-semibold text-foreground tracking-tight"
-          >
+          <h1 class="text-2xl font-semibold text-foreground tracking-tight truncate">
             {nombreCliente}
           </h1>
           <span
             class="bg-primary/10 text-primary text-[9px] font-semibold tracking-widest uppercase px-2 py-0.5 rounded-md border border-primary/20"
           >
-            Aeroprint Partner
+            Cliente Activo
           </span>
         </div>
         <p class="text-xs font-medium text-muted-foreground">
-          Cuenta corporativa activa en el gestor de asignaciones de taller.
+          Ficha de direcciones de entrega e historial de órdenes de producción.
         </p>
       </div>
     </div>
 
-    <div class="flex items-center gap-3 sm:self-center">
-      <!-- BOTÓN DE DIRECCIONES -->
+    <div class="flex items-center gap-3 flex-wrap sm:self-center">
       <button
         type="button"
         on:click={abrirModalDirecciones}
-        class="bg-primary/10 hover:bg-primary/20 text-primary px-5 py-3 rounded-2xl font-semibold text-xs tracking-wide transition-all flex items-center gap-2 cursor-pointer border border-primary/20 h-[49px] self-center"
+        class="bg-primary/10 hover:bg-primary/20 text-primary px-4 py-2.5 rounded-2xl font-semibold text-xs tracking-wide transition-all flex items-center gap-2 cursor-pointer border border-primary/20"
       >
-        <span class="material-symbols-rounded text-base">location_on</span>
+        <MapPin class="w-4 h-4" />
         <span>Direcciones</span>
       </button>
 
-      <!-- MÉTRICA TOTAL TIPOGRÁFICA -->
-      <div
-        class="bg-muted border border-border px-6 py-2.5 rounded-2xl flex flex-col items-end justify-center transition-colors h-[49px]"
-      >
-        <span
-          class="text-[9px] font-semibold text-muted-foreground uppercase tracking-widest leading-none"
-          >Historial Total</span
-        >
-        <span
-          class="text-base font-semibold mt-1 text-foreground tabular-nums leading-none"
-        >
+      <div class="bg-muted border border-border px-5 py-2 rounded-2xl flex flex-col items-end justify-center">
+        <span class="text-[9px] font-semibold text-muted-foreground uppercase tracking-widest leading-none">
+          Historial Total
+        </span>
+        <span class="text-sm font-semibold mt-1 text-foreground tabular-nums leading-none">
           {totalTrabajosHistoricos.toString().padStart(2, "0")} órdenes
         </span>
       </div>
     </div>
   </div>
 
-  <!-- SELECTOR DE ANNALES CRONOLÓGICOS -->
-  {#if añosDisponibles.length > 1}
-    <div
-      class="flex items-center gap-1.5 flex-shrink-0 bg-muted p-1 rounded-xl w-fit border border-border transition-colors"
-    >
+  <!-- FILTRO DE AÑOS -->
+  {#if añosDisponibles.length > 0}
+    <div class="flex flex-wrap items-center gap-1.5 flex-shrink-0 bg-muted p-1 rounded-xl w-fit border border-border">
+      <button
+        type="button"
+        on:click={() => (añoSeleccionado = "TODOS")}
+        class="px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer
+               {añoSeleccionado === 'TODOS'
+          ? 'bg-primary text-primary-foreground shadow-xs'
+          : 'text-muted-foreground hover:text-foreground hover:bg-card'}"
+      >
+        Todos
+      </button>
       {#each añosDisponibles as año}
         <button
           type="button"
           on:click={() => (añoSeleccionado = año)}
-          class="px-4 py-1.5 rounded-lg text-xs font-semibold tracking-wide transition-all cursor-pointer relative overflow-hidden duration-200
+          class="px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer
                  {añoSeleccionado === año
-            ? 'bg-primary text-primary-foreground shadow-md scale-102 font-semibold'
+            ? 'bg-primary text-primary-foreground shadow-xs'
             : 'text-muted-foreground hover:text-foreground hover:bg-card'}"
         >
           {año}
@@ -352,203 +320,155 @@
     </div>
   {/if}
 
-  <!-- CONTENEDOR DE TARJETAS CON EFECTO ACORDEÓN -->
+  <!-- LISTADO DE PARTES DEL CLIENTE -->
   <div class="space-y-2.5 flex-1 overflow-y-auto pr-1 min-h-0 pb-6">
     {#each trabajosFiltradosPorAño as trabajo, i (trabajo.numParte)}
       {@const estaAbierto = parteExpandido === trabajo.numParte}
 
       <div
-        in:fly={{ y: 16, duration: 300, delay: i * 40, easing: cubicOut }}
-        class="bg-card text-card-foreground border rounded-2xl flex flex-col shadow-xs overflow-hidden transition-all duration-300 transform walk-in-animation
-          {estaAbierto
-          ? 'border-primary ring-1 ring-ring bg-muted/30'
-          : 'border-border'}
-          {trabajo.estado === 'Terminado' && !estaAbierto
-          ? 'opacity-60 bg-muted/40'
-          : 'hover:shadow-md hover:-translate-y-0.5 hover:bg-accent/20'}"
+        in:fly={{ y: 12, duration: 250, delay: Math.min(i * 25, 200), easing: cubicOut }}
+        class="bg-card text-card-foreground border rounded-2xl flex flex-col shadow-xs overflow-hidden transition-all duration-200
+          {estaAbierto ? 'border-primary ring-1 ring-ring bg-muted/20' : 'border-border'}
+          {trabajo.estado === 'Terminado' && !estaAbierto ? 'opacity-70' : 'hover:shadow-sm'}"
       >
-        <!-- FILA DE INFORMACIÓN PRINCIPAL -->
         <div
+          role="button"
+          tabindex="0"
           on:click={() => toggleAcordeon(trabajo.numParte)}
-          class="p-4 flex items-center gap-4 cursor-pointer select-none w-full"
+          on:keydown={(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), toggleAcordeon(trabajo.numParte))}
+          class="p-4 flex flex-wrap sm:flex-nowrap items-center gap-3 sm:gap-4 cursor-pointer select-none w-full"
         >
-          <div
-            class="w-[90px] flex-shrink-0 text-xs font-semibold text-[#1A1D21] dark:text-[#EDF0F3] whitespace-nowrap tabular-nums"
-          >
+          <div class="text-xs font-semibold text-foreground whitespace-nowrap tabular-nums sm:w-[88px] flex-shrink-0">
             #{trabajo.numParte}
           </div>
 
-          <div class="flex-1 min-w-0 flex flex-col">
+          <div class="flex-1 min-w-[180px] flex flex-col">
             <span
-              class="text-xs font-semibold text-[#1A1D21] dark:text-[#EDF0F3] truncate transition-colors {trabajo.estado ===
-              'Terminado'
-                ? 'line-through text-gray-400 dark:text-gray-600 font-medium'
+              class="text-xs font-semibold text-foreground truncate {trabajo.estado === 'Terminado'
+                ? 'line-through text-muted-foreground font-medium'
                 : ''}"
             >
-              {trabajo.descripcionGeneral || "Sin especificaciones añadidas"}
+              {trabajo.descripcionGeneral || "Sin descripción general"}
             </span>
             {#if trabajo.subcontrata}
-              <span
-                class="text-[10px] font-semibold text-orange-500 dark:text-orange-400/90 mt-0.5 flex items-center gap-1 truncate"
-              >
-                <span class="material-symbols-rounded text-xs flex-shrink-0"
-                  >handshake</span
-                >
-                Externalizado: {trabajo.subcontrata}
+              <span class="text-[10px] font-semibold text-amber-600 dark:text-amber-400 mt-0.5 flex items-center gap-1 truncate">
+                <Handshake class="w-3 h-3 flex-shrink-0" />
+                <span>Externalizado: {trabajo.subcontrata}</span>
               </span>
             {/if}
           </div>
 
-          <div class="w-[120px] flex-shrink-0 whitespace-nowrap">
-            <span
-              class="text-[9px] font-semibold px-2.5 py-1 rounded-lg uppercase tracking-wider bg-gray-50 dark:bg-[#1E2228] text-gray-500 dark:text-gray-400 border border-gray-100 dark:border-transparent"
-            >
+          <div class="flex items-center gap-2.5 flex-wrap ml-auto">
+            <span class="text-[9px] font-semibold px-2.5 py-1 rounded-lg uppercase tracking-wider bg-muted text-muted-foreground border border-border">
               {trabajo.area}
             </span>
-          </div>
 
-          <div
-            class="w-[130px] flex-shrink-0 text-xs font-semibold text-gray-400 dark:text-gray-500 whitespace-nowrap tabular-nums"
-          >
-            {trabajo.fechaSalida}
-          </div>
+            <span class="text-xs font-semibold text-muted-foreground whitespace-nowrap tabular-nums">
+              {trabajo.fechaSalida}
+            </span>
 
-          <div
-            class="w-[140px] flex-shrink-0 flex items-center justify-end gap-2 text-[10px] font-semibold tracking-wide whitespace-nowrap"
-          >
             <span
-              class="px-2.5 py-1 rounded-xl flex items-center gap-1.5 uppercase tracking-wider {coloresEstado[
+              class="px-2.5 py-1 rounded-xl text-[10px] font-semibold flex items-center gap-1.5 uppercase tracking-wider {coloresEstado[
                 trabajo.estado
               ] || coloresEstado['Por hacer']}"
             >
-              <span
-                class="material-symbols-rounded text-sm flex-shrink-0 {trabajo.estado ===
-                'Imprimiendo'
-                  ? 'animate-pulse'
-                  : ''}"
-              >
-                {iconosEstado[trabajo.estado] || iconosEstado["Por hacer"]}
-              </span>
+              {#if trabajo.estado === "Terminado"}
+                <CheckCircle2 class="w-3 h-3" />
+              {:else if trabajo.estado === "Imprimiendo"}
+                <Printer class="w-3 h-3 animate-pulse" />
+              {:else if trabajo.estado === "Manipulado"}
+                <Package class="w-3 h-3" />
+              {:else if trabajo.estado === "Urgente"}
+                <Flame class="w-3 h-3" />
+              {:else}
+                <Circle class="w-3 h-3" />
+              {/if}
               <span>{trabajo.estado}</span>
             </span>
-            <a
-              href={`/w/imprenta/parte/${trabajo.numParte}/print`}
-              target="_blank"
-              class="boton-pdf">Ver PDF</a
-            >
-          </div>
 
-          <div class="w-[30px] flex-shrink-0 flex items-center justify-end">
-            <span
-              class="material-symbols-rounded text-base text-gray-400 transition-transform duration-300 {estaAbierto
-                ? 'rotate-180 text-[#5C42FF] dark:text-[#9A85FF]'
-                : ''}"
-              style="font-variation-settings: 'wght' 300;"
+            <a
+              href="/w/{workspace}/parte/{encodeURIComponent(String(trabajo.numParte))}/print"
+              target="_blank"
+              on:click|stopPropagation
+              class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-primary/10 hover:bg-primary/20 text-primary border border-primary/20 text-[10px] font-semibold transition-colors no-underline"
             >
-              keyboard_arrow_down
-            </span>
+              <Printer class="w-3 h-3" />
+              <span>Ficha A3</span>
+            </a>
+
+            <ChevronDown
+              class="w-4 h-4 text-muted-foreground transition-transform duration-200 {estaAbierto ? 'rotate-180 text-primary' : ''}"
+            />
           </div>
         </div>
 
-        <!-- ACORDEÓN DESPLEGABLE -->
         {#if estaAbierto}
           <div
-            transition:slide={{ duration: 250, easing: cubicOut }}
-            class="w-full border-t border-gray-100 dark:border-[#232830] bg-gray-50/50 dark:bg-[#121418]/30 px-6 py-5 flex flex-col space-y-4"
+            transition:slide={{ duration: 220, easing: cubicOut }}
+            class="w-full border-t border-border bg-muted/20 px-5 py-4 flex flex-col space-y-4"
           >
-            <div
-              class="flex items-center justify-between border-b border-dashed border-gray-200 dark:border-gray-800 pb-2.5"
-            >
-              <span
-                class="text-[10px] font-semibold text-[#5C42FF] dark:text-[#9A85FF] uppercase tracking-widest flex items-center gap-1.5"
-              >
-                <span class="material-symbols-rounded text-xs">analytics</span> Ficha
-                Técnica de Producción (Vista Previa)
-              </span>
-              <span
-                class="text-[10px] text-gray-400 dark:text-gray-500 font-medium"
-                >Asignación ID: {trabajo.numParte}</span
-              >
-            </div>
-
-            <div class="grid grid-cols-1 md:grid-cols-3 gap-6 text-xs">
-              <div class="flex flex-col space-y-2">
-                <span
-                  class="text-[10px] font-semibold text-gray-400 dark:text-gray-500 uppercase tracking-wider"
-                  >Equipo de Diseño y Gestión</span
-                >
-                <div
-                  class="bg-white dark:bg-[#16191D] border border-gray-100 dark:border-[#232830] p-3 rounded-xl space-y-1.5"
-                >
-                  <p class="text-gray-500 dark:text-gray-400 font-medium">
-                    💼 Comercial: <span
-                      class="text-[#1A1D21] dark:text-[#EDF0F3] font-semibold"
-                      >Por definir</span
-                    >
-                  </p>
-                  <p class="text-gray-500 dark:text-gray-400 font-medium">
-                    🎨 Diseñador: <span
-                      class="text-[#1A1D21] dark:text-[#EDF0F3] font-semibold"
-                      >Por definir</span
-                    >
-                  </p>
-                </div>
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
+              <div class="bg-card border border-border p-3.5 rounded-xl space-y-2">
+                <span class="text-[10px] font-semibold text-muted-foreground uppercase tracking-wider block">
+                  Responsables
+                </span>
+                <p class="text-muted-foreground font-medium flex items-center gap-1.5">
+                  <User class="w-3.5 h-3.5 text-primary" />
+                  <span>Comercial:</span>
+                  <span class="text-foreground font-semibold">{trabajo.comercial || "Sin asignar"}</span>
+                </p>
+                <p class="text-muted-foreground font-medium flex items-center gap-1.5">
+                  <Palette class="w-3.5 h-3.5 text-emerald-500" />
+                  <span>Diseñador:</span>
+                  <span class="text-foreground font-semibold">{trabajo.diseñador || "Sin asignar"}</span>
+                </p>
               </div>
 
-              <div class="flex flex-col space-y-2">
-                <span
-                  class="text-[10px] font-semibold text-gray-400 dark:text-gray-500 uppercase tracking-wider"
-                  >Logística de Taller</span
-                >
-                <div
-                  class="bg-white dark:bg-[#16191D] border border-gray-100 dark:border-[#232830] p-3 rounded-xl space-y-1.5"
-                >
-                  <p class="text-gray-500 dark:text-gray-400 font-medium">
-                    ⚙️ Maquinaria principal: <span
-                      class="text-[#1A1D21] dark:text-[#EDF0F3] font-semibold uppercase"
-                      >{trabajo.area}</span
-                    >
-                  </p>
-                  <p class="text-gray-500 dark:text-gray-400 font-medium">
-                    📦 Subcontratación: <span
-                      class="text-[#1A1D21] dark:text-[#EDF0F3] font-semibold"
-                      >{trabajo.subcontrata || "No requiere externa"}</span
-                    >
-                  </p>
-                </div>
+              <div class="bg-card border border-border p-3.5 rounded-xl space-y-2">
+                <span class="text-[10px] font-semibold text-muted-foreground uppercase tracking-wider block">
+                  Producción
+                </span>
+                <p class="text-muted-foreground font-medium flex items-center gap-1.5">
+                  <Layers class="w-3.5 h-3.5 text-primary" />
+                  <span>Área:</span>
+                  <span class="text-foreground font-semibold uppercase">{trabajo.area}</span>
+                </p>
+                <p class="text-muted-foreground font-medium flex items-center gap-1.5">
+                  <Handshake class="w-3.5 h-3.5 text-amber-500" />
+                  <span>Subcontrata:</span>
+                  <span class="text-foreground font-semibold">{trabajo.subcontrata || "Producción interna"}</span>
+                </p>
               </div>
 
-              <div class="flex flex-col space-y-2">
-                <span
-                  class="text-[10px] font-semibold text-gray-400 dark:text-gray-500 uppercase tracking-wider"
-                  >Observaciones Generales</span
-                >
-                <div
-                  class="bg-white dark:bg-[#16191D] border border-gray-100 dark:border-[#232830] p-3 rounded-xl h-full min-h-[62px]"
-                >
-                  <p
-                    class="text-gray-400 dark:text-gray-500 italic font-medium leading-relaxed"
-                  >
-                    Pendiente de anexar las especificaciones y el desglose de
-                    productos desde el formulario máster de planta...
+              <div class="bg-card border border-border p-3.5 rounded-xl space-y-2">
+                <span class="text-[10px] font-semibold text-muted-foreground uppercase tracking-wider flex items-center gap-1">
+                  <ListOrdered class="w-3.5 h-3.5" />
+                  <span>Desglose de Productos</span>
+                </span>
+                {#if trabajo.desgloses && trabajo.desgloses.length > 0}
+                  <ul class="space-y-1">
+                    {#each trabajo.desgloses as d}
+                      <li class="flex items-center justify-between gap-2 text-xs">
+                        <span class="text-foreground truncate">{d.descripcionProducto}</span>
+                        <span class="font-semibold text-primary whitespace-nowrap">{(d.cantidad ?? 0).toLocaleString()} uds</span>
+                      </li>
+                    {/each}
+                  </ul>
+                {:else}
+                  <p class="text-muted-foreground italic text-[11px]">
+                    {trabajo.descripcionGeneral || "Sin líneas de desglose adicionales."}
                   </p>
-                </div>
+                {/if}
               </div>
             </div>
           </div>
         {/if}
       </div>
     {:else}
-      <div
-        in:fly={{ y: 10, duration: 250 }}
-        class="bg-white dark:bg-[#16191D] border border-dashed border-gray-200 dark:border-gray-800 rounded-3xl p-16 text-center text-gray-400 dark:text-gray-600 shadow-xs transition-colors"
-      >
-        <span
-          class="material-symbols-rounded text-3xl block mb-1.5 opacity-30"
-          style="font-variation-settings: 'wght' 100;">folder_open</span
-        >
+      <div class="bg-card border border-dashed border-border rounded-3xl p-14 text-center text-muted-foreground shadow-xs">
+        <FolderOpen class="w-8 h-8 mx-auto mb-2 opacity-35" />
         <p class="text-xs font-semibold">
-          No se registran órdenes de producción en el año {añoSeleccionado}.
+          No hay órdenes de producción registradas para este cliente en el periodo seleccionado.
         </p>
       </div>
     {/each}
@@ -557,83 +477,54 @@
 
 <!-- MODAL DIRECCIONES -->
 {#if mostrarModalDirecciones}
-  <!-- Overlay principal -->
   <div
     transition:fade={{ duration: 150 }}
-    class="fixed inset-0 bg-[#000]/60 backdrop-blur-xs flex items-center justify-center z-50 p-4"
+    class="fixed inset-0 bg-background/80 backdrop-blur-xs flex items-center justify-center z-50 p-4"
     on:click|self={cerrarModalDirecciones}
+    role="presentation"
   >
     <div
-      transition:fly={{ y: 20, duration: 250, easing: cubicOut }}
-      class="bg-white dark:bg-[#16191D] border border-[#E9EBF0] dark:border-[#232830] w-full max-w-lg md:max-w-2xl lg:max-w-4xl xl:max-w-5xl rounded-3xl shadow-xl overflow-hidden flex flex-col max-h-[85vh] text-[#1A1D21] dark:text-[#EDF0F3]"
-      on:click|stopPropagation
+      transition:fly={{ y: 16, duration: 220, easing: cubicOut }}
+      class="bg-card text-card-foreground border border-border w-full max-w-2xl rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[85vh]"
     >
-      <!-- Cabecera del Modal -->
-      <div
-        class="px-6 py-5 border-b border-gray-100 dark:border-[#232830] flex items-center justify-between"
-      >
+      <div class="px-6 py-5 border-b border-border flex items-center justify-between">
         <div class="flex items-center gap-2">
-          <span
-            class="material-symbols-rounded text-xl text-[#5C42FF] dark:text-[#9A85FF]"
-            >location_on</span
-          >
-          <h2 class="text-base font-semibold">
-            Direcciones de {nombreCliente}
-          </h2>
+          <MapPin class="w-5 h-5 text-primary" />
+          <h2 class="text-base font-semibold">Direcciones de {nombreCliente}</h2>
         </div>
         <button
           type="button"
           on:click={cerrarModalDirecciones}
-          class="text-gray-400 hover:text-gray-500 dark:hover:text-gray-300 bg-transparent border-none cursor-pointer p-1 rounded-lg flex items-center justify-center focus:outline-none"
+          class="text-muted-foreground hover:text-foreground p-1.5 rounded-xl hover:bg-accent cursor-pointer"
         >
-          <span class="material-symbols-rounded text-lg">close</span>
+          <X class="w-4 h-4" />
         </button>
       </div>
 
-      <!-- Contenido / Lista de Direcciones -->
       <div class="px-6 py-5 overflow-y-auto flex-1 space-y-3">
         {#if errorDirecciones}
-          <div
-            class="p-3 bg-rose-500/10 text-rose-600 border border-rose-500/20 rounded-xl font-semibold text-xs transition-colors"
-          >
+          <div class="p-3 bg-rose-500/10 text-rose-600 border border-rose-500/20 rounded-xl font-semibold text-xs">
             {errorDirecciones}
           </div>
         {/if}
         {#if cargandoDirecciones}
-          <div
-            class="flex flex-col items-center justify-center py-10 space-y-2 text-gray-400"
-          >
-            <span class="material-symbols-rounded animate-spin text-2xl"
-              >progress_activity</span
-            >
+          <div class="flex flex-col items-center justify-center py-10 space-y-2 text-muted-foreground">
+            <Loader2 class="w-6 h-6 animate-spin" />
             <span class="text-xs">Cargando direcciones...</span>
           </div>
         {:else if direcciones.length === 0}
-          <div
-            class="text-center py-10 border border-dashed border-gray-200 dark:border-gray-800 rounded-2xl text-gray-400"
-          >
-            <span class="material-symbols-rounded text-3xl opacity-30 mb-2"
-              >map</span
-            >
-            <p class="text-xs font-semibold">
-              No hay direcciones registradas para este cliente.
-            </p>
+          <div class="text-center py-10 border border-dashed border-border rounded-2xl text-muted-foreground">
+            <MapPin class="w-7 h-7 mx-auto opacity-30 mb-2" />
+            <p class="text-xs font-semibold">No hay direcciones registradas para este cliente.</p>
           </div>
         {:else}
-          <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-3.5">
             {#each direcciones as dir}
-              <div
-                class="p-4 bg-gray-50 dark:bg-[#1E2228] border border-gray-100 dark:border-[#232830] rounded-2xl flex flex-col space-y-1 hover:border-[#5C42FF]/30 transition-colors"
-              >
+              <div class="p-4 bg-muted/40 border border-border rounded-2xl flex flex-col space-y-1">
                 <div class="flex justify-between items-start gap-2">
-                  <span
-                    class="font-semibold text-xs text-[#1A1D21] dark:text-[#EDF0F3] flex-1 break-words"
-                    >{dir.calle}</span
-                  >
+                  <span class="font-semibold text-xs text-foreground flex-1 break-words">{dir.calle}</span>
                   <div class="flex items-center gap-1.5 flex-shrink-0">
-                    <span
-                      class="bg-[#5C42FF]/10 text-[#5C42FF] dark:text-[#9A85FF] text-[8px] font-bold uppercase tracking-wider px-2 py-0.5 rounded"
-                    >
+                    <span class="bg-primary/10 text-primary text-[8px] font-bold uppercase tracking-wider px-2 py-0.5 rounded">
                       {dir.pais}
                     </span>
                     {#if confirmandoEliminarId === dir.id}
@@ -642,23 +533,14 @@
                           type="button"
                           on:click={() => eliminarDireccion(dir.id)}
                           disabled={eliminandoDireccionId === dir.id}
-                          class="bg-red-500 hover:bg-red-600 text-white text-[9px] font-bold uppercase tracking-wider px-2 py-0.5 rounded cursor-pointer border-none flex items-center gap-0.5 shadow-xs"
-                          title="Confirmar"
+                          class="bg-destructive text-destructive-foreground text-[9px] font-bold uppercase px-2 py-0.5 rounded cursor-pointer"
                         >
-                          {#if eliminandoDireccionId === dir.id}
-                            <span
-                              class="material-symbols-rounded text-[10px] animate-spin"
-                              >progress_activity</span
-                            >
-                          {:else}
-                            <span>Sí</span>
-                          {/if}
+                          {eliminandoDireccionId === dir.id ? "..." : "Sí"}
                         </button>
                         <button
                           type="button"
                           on:click={() => (confirmandoEliminarId = null)}
-                          class="bg-gray-200 dark:bg-gray-700 hover:bg-gray-300 dark:hover:bg-gray-600 text-gray-700 dark:text-gray-300 text-[9px] font-bold uppercase tracking-wider px-2 py-0.5 rounded cursor-pointer border-none"
-                          title="Cancelar"
+                          class="bg-muted text-foreground text-[9px] font-bold uppercase px-2 py-0.5 rounded cursor-pointer"
                         >
                           No
                         </button>
@@ -667,36 +549,26 @@
                       <button
                         type="button"
                         on:click={() => (confirmandoEliminarId = dir.id)}
-                        class="text-gray-400 hover:text-red-500 dark:hover:text-red-400 bg-transparent border-none cursor-pointer p-0.5 rounded flex items-center justify-center transition-colors focus:outline-none"
+                        class="text-muted-foreground hover:text-destructive p-1 rounded cursor-pointer"
                         title="Eliminar dirección"
                       >
-                        <span class="material-symbols-rounded text-sm"
-                          >delete</span
-                        >
+                        <Trash2 class="w-3.5 h-3.5" />
                       </button>
                     {/if}
                   </div>
                 </div>
-                <span class="text-[11px] text-gray-500 dark:text-gray-400"
-                  >{dir.codigoPostal}
-                  {dir.ciudad}{dir.provincia ? `, ${dir.provincia}` : ""}</span
-                >
+                <span class="text-[11px] text-muted-foreground">
+                  {dir.codigoPostal} {dir.ciudad}{dir.provincia ? `, ${dir.provincia}` : ""}
+                </span>
                 {#if dir.telefono}
-                  <span
-                    class="text-[11px] text-gray-400 dark:text-gray-500 flex items-center gap-1.5 pt-1"
-                  >
-                    <span class="material-symbols-rounded text-[13px]"
-                      >phone</span
-                    >
+                  <span class="text-[11px] text-muted-foreground flex items-center gap-1.5 pt-1">
+                    <Phone class="w-3 h-3" />
                     {dir.telefono}
                   </span>
                 {/if}
                 {#if dir.notas}
-                  <span
-                    class="text-[10px] text-orange-500/90 dark:text-orange-400/90 mt-1 bg-orange-500/5 px-2.5 py-1.5 rounded-xl border border-orange-500/10"
-                  >
-                    <strong>Instrucciones:</strong>
-                    {dir.notas}
+                  <span class="text-[10px] text-amber-600 dark:text-amber-400 mt-1 bg-amber-500/10 px-2.5 py-1.5 rounded-xl border border-amber-500/20">
+                    <strong>Instrucciones:</strong> {dir.notas}
                   </span>
                 {/if}
               </div>
@@ -705,23 +577,20 @@
         {/if}
       </div>
 
-      <!-- Pie del Modal -->
-      <div
-        class="px-6 py-4 bg-gray-50 dark:bg-[#121418]/50 border-t border-gray-100 dark:border-[#232830] flex items-center justify-between gap-3"
-      >
+      <div class="px-6 py-4 bg-muted/30 border-t border-border flex items-center justify-between gap-3">
         <button
           type="button"
           on:click={cerrarModalDirecciones}
-          class="px-4 py-2.5 rounded-xl border border-[#E9EBF0] dark:border-[#232830] font-semibold text-xs text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors cursor-pointer bg-transparent"
+          class="px-4 py-2 rounded-xl border border-border font-semibold text-xs text-muted-foreground hover:text-foreground hover:bg-accent cursor-pointer"
         >
           Cerrar
         </button>
         <button
           type="button"
           on:click={abrirModalNuevaDireccion}
-          class="bg-[#5C42FF] hover:bg-[#4a32e0] text-white px-4 py-2.5 rounded-xl font-semibold text-xs tracking-wide transition-all flex items-center gap-1.5 cursor-pointer border-none"
+          class="bg-primary text-primary-foreground hover:bg-primary/90 px-4 py-2 rounded-xl font-semibold text-xs flex items-center gap-1.5 cursor-pointer"
         >
-          <span class="material-symbols-rounded text-sm">add_location_alt</span>
+          <Plus class="w-3.5 h-3.5" />
           <span>Añadir Dirección</span>
         </button>
       </div>
@@ -731,144 +600,122 @@
 
 <!-- MODAL CREACIÓN DIRECCIÓN -->
 {#if mostrarModalNuevaDireccion}
-  <!-- Overlay Nueva Dirección con Z-Index mayor para que flote encima -->
   <div
     transition:fade={{ duration: 150 }}
-    class="fixed inset-0 bg-[#000]/70 backdrop-blur-xs flex items-center justify-center z-55 p-4"
+    class="fixed inset-0 bg-background/85 backdrop-blur-xs flex items-center justify-center z-[60] p-4"
     on:click|self={cerrarModalNuevaDireccion}
+    role="presentation"
   >
     <div
-      transition:fly={{ y: 20, duration: 250, easing: cubicOut }}
-      class="bg-white dark:bg-[#16191D] border border-[#E9EBF0] dark:border-[#232830] w-full max-w-md md:max-w-lg lg:max-w-2xl xl:max-w-3xl rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh] text-[#1A1D21] dark:text-[#EDF0F3]"
-      on:click|stopPropagation
+      transition:fly={{ y: 16, duration: 220, easing: cubicOut }}
+      class="bg-card text-card-foreground border border-border w-full max-w-lg rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]"
     >
-      <!-- Cabecera -->
-      <div
-        class="px-6 py-5 border-b border-gray-100 dark:border-[#232830] flex items-center justify-between"
-      >
+      <div class="px-6 py-5 border-b border-border flex items-center justify-between">
         <div class="flex items-center gap-2">
-          <span
-            class="material-symbols-rounded text-xl text-[#5C42FF] dark:text-[#9A85FF]"
-            >add_location_alt</span
-          >
+          <MapPin class="w-5 h-5 text-primary" />
           <h2 class="text-base font-semibold">Nueva Dirección de Entrega</h2>
         </div>
         <button
           type="button"
           on:click={cerrarModalNuevaDireccion}
-          class="text-gray-400 hover:text-gray-500 dark:hover:text-gray-300 bg-transparent border-none cursor-pointer p-1 rounded-lg flex items-center justify-center focus:outline-none"
+          class="text-muted-foreground hover:text-foreground p-1.5 rounded-xl hover:bg-accent cursor-pointer"
         >
-          <span class="material-symbols-rounded text-lg">close</span>
+          <X class="w-4 h-4" />
         </button>
       </div>
 
-      <!-- Formulario -->
-      <div
-        class="px-6 py-5 overflow-y-auto flex-1 space-y-4 font-semibold text-xs"
-      >
+      <div class="px-6 py-5 overflow-y-auto flex-1 space-y-4 font-semibold text-xs">
         {#if errorNuevaDireccion}
-          <div
-            class="p-3 bg-rose-500/10 text-rose-600 border border-rose-500/20 rounded-xl font-medium"
-          >
+          <div class="p-3 bg-rose-500/10 text-rose-600 border border-rose-500/20 rounded-xl font-medium">
             {errorNuevaDireccion}
           </div>
         {/if}
 
         <div class="flex flex-col space-y-1.5">
-          <label class="text-gray-400 uppercase tracking-wider text-[10px]"
-            >Calle y Número *</label
-          >
+          <label for="dir-calle" class="text-muted-foreground uppercase tracking-wider text-[10px]">Calle y Número *</label>
           <input
+            id="dir-calle"
             type="text"
             bind:value={nuevaDireccion.calle}
-            placeholder="Ej: Calle Gran Vía, 12, 3º Izq"
-            class="p-3 bg-gray-50 dark:bg-[#1E2228] border border-gray-200 dark:border-[#232830] rounded-xl outline-none text-xs font-semibold focus:border-[#5C42FF] dark:focus:border-[#9A85FF] transition-colors"
+            placeholder="Ej: Calle Gran Vía, 12"
+            class="p-3 bg-background border border-input rounded-xl outline-none text-xs font-medium focus:border-ring transition-colors"
           />
         </div>
 
-        <div class="grid grid-cols-2 gap-4">
+        <div class="grid grid-cols-2 gap-3">
           <div class="flex flex-col space-y-1.5">
-            <label class="text-gray-400 uppercase tracking-wider text-[10px]"
-              >Ciudad *</label
-            >
+            <label for="dir-ciudad" class="text-muted-foreground uppercase tracking-wider text-[10px]">Ciudad *</label>
             <input
+              id="dir-ciudad"
               type="text"
               bind:value={nuevaDireccion.ciudad}
               placeholder="Ej: Granada"
-              class="p-3 bg-gray-50 dark:bg-[#1E2228] border border-gray-200 dark:border-[#232830] rounded-xl outline-none text-xs font-semibold focus:border-[#5C42FF] dark:focus:border-[#9A85FF] transition-colors"
+              class="p-3 bg-background border border-input rounded-xl outline-none text-xs font-medium focus:border-ring transition-colors"
             />
           </div>
           <div class="flex flex-col space-y-1.5">
-            <label class="text-gray-400 uppercase tracking-wider text-[10px]"
-              >Provincia</label
-            >
+            <label for="dir-prov" class="text-muted-foreground uppercase tracking-wider text-[10px]">Provincia</label>
             <input
+              id="dir-prov"
               type="text"
               bind:value={nuevaDireccion.provincia}
               placeholder="Ej: Granada"
-              class="p-3 bg-gray-50 dark:bg-[#1E2228] border border-gray-200 dark:border-[#232830] rounded-xl outline-none text-xs font-semibold focus:border-[#5C42FF] dark:focus:border-[#9A85FF] transition-colors"
+              class="p-3 bg-background border border-input rounded-xl outline-none text-xs font-medium focus:border-ring transition-colors"
             />
           </div>
         </div>
 
-        <div class="grid grid-cols-2 gap-4">
+        <div class="grid grid-cols-2 gap-3">
           <div class="flex flex-col space-y-1.5">
-            <label class="text-gray-400 uppercase tracking-wider text-[10px]"
-              >Código Postal *</label
-            >
+            <label for="dir-cp" class="text-muted-foreground uppercase tracking-wider text-[10px]">Código Postal *</label>
             <input
+              id="dir-cp"
               type="text"
               bind:value={nuevaDireccion.codigoPostal}
               placeholder="Ej: 18001"
-              class="p-3 bg-gray-50 dark:bg-[#1E2228] border border-gray-200 dark:border-[#232830] rounded-xl outline-none text-xs font-semibold focus:border-[#5C42FF] dark:focus:border-[#9A85FF] transition-colors"
+              class="p-3 bg-background border border-input rounded-xl outline-none text-xs font-medium focus:border-ring transition-colors"
             />
           </div>
           <div class="flex flex-col space-y-1.5">
-            <label class="text-gray-400 uppercase tracking-wider text-[10px]"
-              >País</label
-            >
+            <label for="dir-pais" class="text-muted-foreground uppercase tracking-wider text-[10px]">País</label>
             <input
+              id="dir-pais"
               type="text"
               bind:value={nuevaDireccion.pais}
               placeholder="Ej: España"
-              class="p-3 bg-gray-50 dark:bg-[#1E2228] border border-gray-200 dark:border-[#232830] rounded-xl outline-none text-xs font-semibold focus:border-[#5C42FF] dark:focus:border-[#9A85FF] transition-colors"
+              class="p-3 bg-background border border-input rounded-xl outline-none text-xs font-medium focus:border-ring transition-colors"
             />
           </div>
         </div>
 
         <div class="flex flex-col space-y-1.5">
-          <label class="text-gray-400 uppercase tracking-wider text-[10px]"
-            >Teléfono de Contacto</label
-          >
+          <label for="dir-tel" class="text-muted-foreground uppercase tracking-wider text-[10px]">Teléfono de Contacto</label>
           <input
+            id="dir-tel"
             type="text"
             bind:value={nuevaDireccion.telefono}
             placeholder="Ej: +34 600 000 000"
-            class="p-3 bg-gray-50 dark:bg-[#1E2228] border border-gray-200 dark:border-[#232830] rounded-xl outline-none text-xs font-semibold focus:border-[#5C42FF] dark:focus:border-[#9A85FF] transition-colors"
+            class="p-3 bg-background border border-input rounded-xl outline-none text-xs font-medium focus:border-ring transition-colors"
           />
         </div>
 
         <div class="flex flex-col space-y-1.5">
-          <label class="text-gray-400 uppercase tracking-wider text-[10px]"
-            >Notas o Instrucciones</label
-          >
+          <label for="dir-notas" class="text-muted-foreground uppercase tracking-wider text-[10px]">Notas o Instrucciones</label>
           <textarea
+            id="dir-notas"
             bind:value={nuevaDireccion.notas}
-            placeholder="Ej: Entregar por las mañanas..."
+            placeholder="Ej: Entregar en horario de mañana..."
             rows="3"
-            class="p-3 bg-gray-50 dark:bg-[#1E2228] border border-gray-200 dark:border-[#232830] rounded-xl outline-none text-xs font-semibold focus:border-[#5C42FF] dark:focus:border-[#9A85FF] transition-colors resize-none"
+            class="p-3 bg-background border border-input rounded-xl outline-none text-xs font-medium focus:border-ring transition-colors resize-none"
           ></textarea>
         </div>
       </div>
 
-      <!-- Pie -->
-      <div
-        class="px-6 py-4 bg-gray-50 dark:bg-[#121418]/50 border-t border-gray-100 dark:border-[#232830] flex items-center justify-end gap-3"
-      >
+      <div class="px-6 py-4 bg-muted/30 border-t border-border flex items-center justify-end gap-3">
         <button
           type="button"
           on:click={cerrarModalNuevaDireccion}
-          class="px-4 py-2.5 rounded-xl border border-[#E9EBF0] dark:border-[#232830] font-semibold text-xs text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors cursor-pointer bg-transparent"
+          class="px-4 py-2 rounded-xl border border-border font-semibold text-xs text-muted-foreground hover:text-foreground hover:bg-accent cursor-pointer"
         >
           Cancelar
         </button>
@@ -876,12 +723,10 @@
           type="button"
           on:click={guardarNuevaDireccion}
           disabled={guardandoDireccion}
-          class="bg-[#5C42FF] hover:bg-[#4a32e0] text-white px-5 py-2.5 rounded-xl font-semibold text-xs tracking-wide shadow-md transition-all flex items-center gap-1.5 cursor-pointer border-none disabled:opacity-50"
+          class="bg-primary text-primary-foreground hover:bg-primary/90 px-5 py-2 rounded-xl font-semibold text-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
         >
           {#if guardandoDireccion}
-            <span class="material-symbols-rounded animate-spin text-sm"
-              >progress_activity</span
-            >
+            <Loader2 class="w-3.5 h-3.5 animate-spin" />
             <span>Guardando...</span>
           {:else}
             <span>Guardar Dirección</span>
@@ -891,12 +736,3 @@
     </div>
   </div>
 {/if}
-
-<style>
-  .walk-in-animation {
-    will-change: transform, opacity;
-  }
-  .z-55 {
-    z-index: 55;
-  }
-</style>
