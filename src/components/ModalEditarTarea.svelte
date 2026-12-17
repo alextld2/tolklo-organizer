@@ -257,9 +257,12 @@
         throw new Error(errorData.error || "No se pudo guardar la tarea en el servidor");
       }
 
+      const resData = await response.json().catch(() => ({}));
+
       onGuardado({
         ...tarea,
         ...payload,
+        ...(resData.acabadosJson ? { acabadosJson: resData.acabadosJson } : {}),
         desgloses: desglosesLimpios.length > 0 ? desglosesLimpios : [],
       });
       toast.success(`Orden #${tarea.numParte} guardada correctamente`);
@@ -560,7 +563,8 @@
                 <span class="text-[10px] font-semibold uppercase text-muted-foreground">Tipo de Entrega</span>
                 <select bind:value={tipoEntrega} class="w-full h-9 rounded-xl border border-input bg-background px-2.5 text-xs">
                   <option value="taller">Recogida en taller / almacén</option>
-                  <option value="envio">Envío a dirección</option>
+                  <option value="reparto">Reparto propio</option>
+                  <option value="envio">Envío mensajería (DHL, Correos...)</option>
                 </select>
               </label>
               <label class="block sm:col-span-2 space-y-1">

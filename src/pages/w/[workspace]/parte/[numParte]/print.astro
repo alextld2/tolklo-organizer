@@ -32,96 +32,222 @@ const encuadernacion = parseSafe(deconstruido.encuadernacionJson);
 const acabadosRaw = parseSafe(deconstruido.acabadosJson);
 const logistica = acabadosRaw._logistica || {};
 const produccionMeta = acabadosRaw._produccion || {};
-const acabadosKeys = Object.keys(acabadosRaw).filter((k) => !k.startsWith('_'));
 const laminado1 = parseSafe(deconstruido.laminadoCara1Json);
 const laminado2 = parseSafe(deconstruido.laminadoCara2Json);
 
+// Logística
 const tipoEntrega = logistica.tipoEntrega || 'taller';
-const esRecogidaTaller = tipoEntrega !== 'envio';
+const esRecogidaTaller = tipoEntrega === 'taller' || tipoEntrega === 'almacen';
+const esRepartoPropio = tipoEntrega === 'reparto';
 const esAlbaranAnonimo = Boolean(logistica.albaranAnonimo);
-const tipoCaja = logistica.tipoCaja || 'aero';
-const tieneMedidasMeta = Boolean(
-  produccionMeta.tamanoA || produccionMeta.tamanoC || produccionMeta.tamanoF || produccionMeta.numPaginas
-);
+const tipoCaja = logistica.tipoCaja === 'anonima' ? 'anonima' : 'aero';
 const direccionImpresa =
-  tipoEntrega === 'envio' && logistica.direccionEntrega
+  !esRecogidaTaller && logistica.direccionEntrega
     ? logistica.direccionEntrega
-    : 'RECOGIDA EN TALLER / ALMACÉN';
-const fechaEntradaImpresa = logistica.fechaEntrada || new Date().toLocaleDateString('es-ES');
+    : esRepartoPropio
+      ? 'REPARTO PROPIO (SIN DIRECCIÓN ESPECIFICADA)'
+      : !esRecogidaTaller
+        ? 'ENVÍO MENSAJERÍA (SIN DIRECCIÓN ESPECIFICADA)'
+        : 'RECOGIDA EN TALLER / ALMACÉN';
 
+// Fechas normalizadas a DD/MM/YYYY + cálculo de días de plazo
+const formatearFechaES = (valor: string | null | undefined): string => {
+  if (!valor) return '—';
+  const str = String(valor).trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(str)) {
+    const [y, m, d] = str.split('-');
+    return `${d}/${m}/${y}`;
+  }
+  return str;
+};
+
+const parsearFecha = (valor: string | null | undefined): Date | null => {
+  if (!valor) return null;
+  const str = String(valor).trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(str)) {
+    const [y, m, d] = str.split('-').map(Number);
+    return new Date(y, m - 1, d);
+  }
+  if (/^\d{1,2}\/\d{1,2}\/\d{4}$/.test(str)) {
+    const [d, m, y] = str.split('/').map(Number);
+    return new Date(y, m - 1, d);
+  }
+  return null;
+};
+
+const fechaEntradaImpresa = logistica.fechaEntrada || new Date().toLocaleDateString('es-ES');
+const fechaSalidaImpresa = formatearFechaES(deconstruido.fechaSalida);
+
+const dEntrada = parsearFecha(fechaEntradaImpresa);
+const dSalida = parsearFecha(deconstruido.fechaSalida);
+let diasPlazoLabel = '';
+if (dEntrada && dSalida) {
+  const diff = Math.round((dSalida.getTime() - dEntrada.getTime()) / (1000 * 60 * 60 * 24));
+  if (diff === 0) diasPlazoLabel = 'MISMO DÍA';
+  else if (diff === 1) diasPlazoLabel = '1 DÍA';
+  else if (diff > 1) diasPlazoLabel = `${diff} DÍAS`;
+}
+
+// Prioridad real (compatibilidad con legacy estado === 'Urgente')
+const prioridadReal =
+  deconstruido.estado === 'Urgente'
+    ? 'Urgente'
+    : (deconstruido.prioridad || 'Normal');
+
+// Áreas activas
 const areasActivas = String(deconstruido.area || '')
   .toUpperCase()
   .split('/')
   .map((s) => s.trim())
   .filter(Boolean);
 
-const formatearEtiqueta = (k: string) => {
-  if (k === 'softTouch' || k === 'SoftTouch') return 'Soft Touch';
-  if (k === 'antiAranazos' || k === 'AntiAranazos') return 'Anti Arañazos';
-  return k.replace(/([a-z])([A-Z])/g, '$1 $2');
+const areasImpresion = ['DIGITAL', 'OFFSET', 'PLOTTER', 'MIMAKI', 'OPX', 'DTF', 'DISEÑO', 'SUBCONTRATA'];
+
+// Especificaciones por línea (Modo compuesto)
+const especificacionesPorIndice = new Map<number, any>();
+if (Array.isArray(produccionMeta.especificacionesLineas)) {
+  for (const spec of produccionMeta.especificacionesLineas) {
+    if (spec && typeof spec.idx === 'number') {
+      especificacionesPorIndice.set(spec.idx, spec);
+    }
+  }
+}
+
+const totalUnidades = lineasDesglose.reduce((acc, d) => acc + (Number(d.cantidad) || 0), 0);
+
+const tieneMedidasMeta = Boolean(
+  produccionMeta.tamanoA || produccionMeta.tamanoC || produccionMeta.tamanoF || produccionMeta.numPaginas
+);
+
+const tienePortada = Boolean(
+  (deconstruido.papelPortada && deconstruido.papelPortada.trim()) ||
+  (deconstruido.colorPortada && deconstruido.colorPortada.trim())
+);
+
+// Listas canónicas para evitar filas vacías si el JSON es {}
+const LISTA_MECANIZADO: Array<{ key: string; label: string }> = [
+  { key: 'hendido', label: 'Hendido' },
+  { key: 'plegado', label: 'Plegado' },
+  { key: 'troquelado', label: 'Troquelado' },
+  { key: 'perforado', label: 'Perforado' },
+  { key: 'goma', label: 'Goma' },
+  { key: 'pegado', label: 'Pegado' },
+  { key: 'agujero', label: 'Agujero' },
+  { key: 'enumerado', label: 'Numerado' },
+];
+
+const LISTA_ENCUADERNACION: Array<{ key: string; label: string }> = [
+  { key: 'rustica', label: 'Rústica' },
+  { key: 'cosida', label: 'Cosida' },
+  { key: 'fresada', label: 'Fresada' },
+  { key: 'colapur', label: 'Cola PUR' },
+  { key: 'contracolado', label: 'Contracolado' },
+  { key: 'solapa', label: 'Solapa' },
+  { key: 'faja', label: 'Faja' },
+];
+
+const LISTA_LAMINADOS: Array<{ key: string; label: string }> = [
+  { key: 'brillo', label: 'Brillo' },
+  { key: 'mate', label: 'Mate' },
+  { key: 'softTouch', label: 'Soft Touch' },
+  { key: 'sandy', label: 'Sandy' },
+  { key: 'antiAranazos', label: 'Anti Arañazos' },
+];
+
+const esSinLaminado =
+  !deconstruido.laminadoTipo ||
+  deconstruido.laminadoTipo === 'Sin laminado' ||
+  deconstruido.laminadoTipo === 'No';
+
+const esActivo = (valor: string | null | undefined) => {
+  if (!valor) return false;
+  const v = String(valor).trim().toLowerCase();
+  return v !== '' && v !== 'no' && v !== 'no requiere' && v !== 'seleccionar opción';
 };
 
-const colorBoli = "#0038a8";
-const areasImpresion = ["DIGITAL", "PLOTTER", "MIMAKI", "DISEÑO", "OFFSET", "OPX", "DTF", "SUBCONTRATA"];
+const grapadoMostrar = esActivo(deconstruido.grapadoTipo) ? deconstruido.grapadoTipo : 'No';
+const talonariosMostrar = esActivo(produccionMeta.talonariosTipo) ? produccionMeta.talonariosTipo : 'No';
+const barnizUVMostrar = esActivo(deconstruido.barnizUVTipo) ? deconstruido.barnizUVTipo : 'No';
+const barnizSobreMostrar = esActivo(produccionMeta.barnizSobreimpresion) ? produccionMeta.barnizSobreimpresion : 'No';
+const estampingMostrar = esActivo(deconstruido.estampingTipo) ? deconstruido.estampingTipo : 'No';
+
+const tieneEncuadernacionActiva =
+  LISTA_ENCUADERNACION.some((e) => Boolean(encuadernacion[e.key])) ||
+  Boolean(deconstruido.espiralColor) ||
+  Boolean(deconstruido.wireOColor) ||
+  grapadoMostrar !== 'No' ||
+  talonariosMostrar !== 'No';
+
+const colorBoli = '#0038a8';
 ---
 <!DOCTYPE html>
 <html lang="es">
 <head>
   <meta charset="UTF-8">
   <link rel="icon" type="image/svg+xml" href="/favicon-app.svg" />
-  <title>Parte #{numParte} — Tolkio Organizer</title>
+  <title>Parte #{numParte} — {deconstruido.cliente} | Tolkio Organizer</title>
 
   <script is:inline src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
 
   <style>
-    @page { size: A3 landscape; margin: 0; }
+    @page {
+      size: A3 landscape;
+      margin: 0;
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-print-color-adjust: exact !important;
+      print-color-adjust: exact !important;
+    }
 
     body {
-      font-family: Arial, sans-serif;
+      font-family: 'Segoe UI', Arial, Helvetica, sans-serif;
       margin: 0;
       padding: 8mm;
-      color: black;
-      background: #f0f2f5;
-      font-size: 11px;
-      box-sizing: border-box;
+      color: #111827;
+      background: #e5e7eb;
+      font-size: 10.5px;
+      line-height: 1.25;
     }
 
     @media screen {
       body {
-        padding-top: 75px !important;
+        padding-top: 76px !important;
       }
     }
 
+    /* Barra flotante de acciones (solo pantalla) */
     .barra-controles {
       position: fixed;
       top: 0;
       left: 0;
       right: 0;
-      height: 60px;
-      background: rgba(18, 20, 24, 0.9);
+      height: 58px;
+      background: rgba(17, 24, 39, 0.94);
       backdrop-filter: blur(12px);
       -webkit-backdrop-filter: blur(12px);
-      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+      border-bottom: 1px solid rgba(255, 255, 255, 0.1);
       display: flex;
       align-items: center;
       justify-content: space-between;
       padding: 0 28px;
       z-index: 99999;
       color: white;
-      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.15);
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
     }
     .titulo-barra {
       font-size: 13px;
       font-weight: 800;
-      letter-spacing: 0.3px;
+      letter-spacing: 0.2px;
       display: flex;
       align-items: center;
       gap: 10px;
     }
     .titulo-barra span.tag {
-      background: #18181b;
-      border: 1px solid rgba(255,255,255,0.2);
-      color: white;
+      background: #1f2937;
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      color: #f9fafb;
       font-size: 10px;
       font-weight: 800;
       padding: 3px 8px;
@@ -130,7 +256,7 @@ const areasImpresion = ["DIGITAL", "PLOTTER", "MIMAKI", "DISEÑO", "OFFSET", "OP
     }
     .estado-proceso {
       font-size: 11px;
-      color: #a1a1aa;
+      color: #9ca3af;
       font-weight: 600;
     }
     .grupo-botones {
@@ -139,13 +265,13 @@ const areasImpresion = ["DIGITAL", "PLOTTER", "MIMAKI", "DISEÑO", "OFFSET", "OP
       gap: 10px;
     }
     .btn {
-      padding: 9px 18px;
-      border-radius: 10px;
+      padding: 8px 16px;
+      border-radius: 9px;
       font-size: 11px;
       font-weight: 700;
       cursor: pointer;
       border: none;
-      transition: all 0.2s ease;
+      transition: all 0.15s ease;
       display: inline-flex;
       align-items: center;
       gap: 6px;
@@ -155,65 +281,316 @@ const areasImpresion = ["DIGITAL", "PLOTTER", "MIMAKI", "DISEÑO", "OFFSET", "OP
       color: #111827;
     }
     .btn-primario:hover {
-      background: #e4e4e7;
+      background: #e5e7eb;
     }
     .btn-secundario {
-      background: rgba(255, 255, 255, 0.1);
-      color: #EDF0F3;
-      border: 1px solid rgba(255, 255, 255, 0.15);
+      background: rgba(255, 255, 255, 0.12);
+      color: #f3f4f6;
+      border: 1px solid rgba(255, 255, 255, 0.18);
     }
     .btn-secundario:hover {
-      background: rgba(255, 255, 255, 0.18);
+      background: rgba(255, 255, 255, 0.2);
     }
 
+    /* Lienzo A3 Apaisado */
     .documento-a3 {
       display: grid;
       grid-template-columns: 1fr 1fr;
-      gap: 14mm;
+      gap: 12mm;
       width: 404mm;
+      min-height: 281mm;
       height: 281mm;
       margin: 0 auto;
-      background: white;
-      padding: 5mm;
-      box-shadow: 0 10px 35px rgba(0,0,0,0.06);
-      box-sizing: border-box;
+      background: #ffffff;
+      padding: 6mm 7mm;
+      box-shadow: 0 14px 40px rgba(0, 0, 0, 0.12);
+      overflow: hidden;
     }
-    .hoja-taller { display: flex; flex-direction: column; justify-content: flex-start; gap: 9px; height: 100%; box-sizing: border-box; }
-    .box-borde { border: 1.5px solid black; padding: 7px; box-sizing: border-box; background: white; }
-    .label-mini { font-size: 8.5px; font-weight: bold; text-transform: uppercase; color: #444; display: block; margin-bottom: 2px; }
-    .box-pliegos-lineal { border: 1.5px solid black; padding: 6px 10px; background: white; }
-    .grid-pliegos { display: grid; grid-template-columns: 1fr 1fr; gap-x: 25px; gap-y: 2px; }
-    .fila-pliego-linea { display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid #e5e5e5; padding: 2px 0; font-size: 9px; font-weight: bold; }
-    .chk-item { display: flex; align-items: center; gap: 5px; font-weight: bold; font-size: 9.5px; text-transform: uppercase; }
-    .chk-box { width: 13px; height: 13px; border: 1.5px solid black; display: inline-block; text-align: center; line-height: 11px; font-weight: 900; font-size: 10px; background: white; flex-shrink: 0; }
-    .flex-row-box { display: flex; gap: 8px; width: 100%; }
-    .flex-1 { flex: 1; }
-    .tabla-prod { border: 1.5px solid black; flex: 1; min-height: 140px; display: flex; flex-direction: column; }
-    .tab-header { display: grid; grid-template-columns: 1fr 140px; background: #f2f2f2; font-weight: bold; font-size: 9.5px; padding: 5px 8px; border-bottom: 1.5px solid black; text-transform: uppercase; }
-    .tab-operarios { width: 100%; border-collapse: collapse; border: 1.5px solid black; }
-    .tab-operarios th { background: #f2f2f2; font-size: 8.5px; font-weight: bold; border: 1px solid black; padding: 4.5px; text-transform: uppercase; }
-    .tab-operarios td { border: 1px solid black; padding: 4.5px; text-align: center; font-weight: bold; font-size: 9.5px; }
-    .box-cajas-matriz-taller { border: 1.5px solid black; padding: 8px 12px; background: white; }
-    .caja-vacia-escribir { border: 1px solid black; width: 35px; height: 16px; display: inline-block; background: white; }
-    .caja-vacia-unids { border: 1px solid black; width: 75px; height: 16px; display: inline-block; background: white; }
-    .fila-matriz-cajas { display: flex; align-items: center; gap: 5px; font-size: 9.5px; font-weight: bold; color: #333; }
-    .box-observaciones-gigante { border: 1.5px solid black; padding: 10px; flex: 1; background: white; }
+
+    .hoja {
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      height: 100%;
+      min-width: 0;
+    }
+
+    /* Componentes estructurales */
+    .card-box {
+      border: 1.25px solid #111827;
+      border-radius: 4px;
+      padding: 6px 8px;
+      background: #ffffff;
+    }
+    .card-soft {
+      border: 1px solid #cbd5e1;
+      border-radius: 4px;
+      padding: 5px 8px;
+      background: #f8fafc;
+    }
+    .label-mini {
+      font-size: 7.5px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.4px;
+      color: #4b5563;
+      display: block;
+      margin-bottom: 2px;
+    }
+    .dato-boli {
+      color: #0038a8;
+      font-weight: 800;
+    }
+    .dato-muted {
+      color: #9ca3af;
+      font-weight: 600;
+    }
+
+    /* Sello de prioridad */
+    .sello-urgente {
+      background: #dc2626;
+      color: #ffffff;
+      font-size: 10px;
+      font-weight: 900;
+      padding: 3px 9px;
+      border-radius: 4px;
+      letter-spacing: 0.8px;
+      text-transform: uppercase;
+    }
+    .sello-alta {
+      background: #d97706;
+      color: #ffffff;
+      font-size: 9.5px;
+      font-weight: 900;
+      padding: 3px 8px;
+      border-radius: 4px;
+      letter-spacing: 0.6px;
+      text-transform: uppercase;
+    }
+
+    /* Áreas / Máquinas */
+    .strip-areas {
+      display: grid;
+      grid-template-columns: repeat(8, 1fr);
+      gap: 4px;
+    }
+    .area-pill {
+      text-align: center;
+      font-size: 8px;
+      font-weight: 800;
+      padding: 4px 2px;
+      border-radius: 3px;
+      border: 1px solid #d1d5db;
+      color: #9ca3af;
+      background: #f9fafb;
+      text-transform: uppercase;
+      letter-spacing: 0.3px;
+    }
+    .area-pill.activa {
+      background: #111827;
+      color: #ffffff;
+      border-color: #111827;
+    }
+
+    /* Franja de metadatos */
+    .meta-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr 1.1fr 0.9fr 1.25fr;
+      border: 1.25px solid #111827;
+      border-radius: 4px;
+      overflow: hidden;
+    }
+    .meta-cell {
+      padding: 4px 7px;
+      border-right: 1px solid #cbd5e1;
+      background: #ffffff;
+    }
+    .meta-cell:last-child {
+      border-right: none;
+    }
+    .meta-cell.destacada {
+      background: #eff6ff;
+    }
+
+    /* Tabla de producción / desglose */
+    .tabla-prod {
+      border: 1.5px solid #111827;
+      border-radius: 4px;
+      flex: 1;
+      min-height: 115px;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    .tabla-prod-header {
+      display: grid;
+      grid-template-columns: 1fr 95px;
+      background: #111827;
+      color: #ffffff;
+      font-size: 8.5px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.4px;
+      padding: 5px 9px;
+    }
+    .tabla-prod-body {
+      flex: 1;
+      background: #ffffff;
+    }
+    .linea-prod {
+      border-bottom: 1px solid #cbd5e1;
+      padding: 5px 9px;
+    }
+    .linea-prod:nth-child(even) {
+      background: #f8fafc;
+    }
+    .linea-prod-main {
+      display: grid;
+      grid-template-columns: 1fr 95px;
+      align-items: baseline;
+      gap: 8px;
+      font-size: 10.5px;
+      font-weight: 800;
+      text-transform: uppercase;
+      color: #0038a8;
+    }
+    .linea-prod-spec {
+      margin-top: 3px;
+      padding: 2.5px 6px;
+      background: #eef2ff;
+      border-left: 2.5px solid #0038a8;
+      font-size: 8.5px;
+      font-weight: 700;
+      color: #1e293b;
+      text-transform: uppercase;
+    }
+    .tabla-prod-footer {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      background: #f1f5f9;
+      border-top: 1.25px solid #111827;
+      padding: 4px 9px;
+      font-size: 9.5px;
+      font-weight: 800;
+      text-transform: uppercase;
+    }
+
+    /* Chips de acabados / mecanizado / encuadernación */
+    .chips-grid-4 {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 4px;
+    }
+    .chips-grid-7 {
+      display: grid;
+      grid-template-columns: repeat(7, 1fr);
+      gap: 3px;
+    }
+    .chip-tech {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      font-size: 8.5px;
+      font-weight: 700;
+      text-transform: uppercase;
+      padding: 2.5px 5px;
+      border-radius: 3px;
+      border: 1px solid #e2e8f0;
+      color: #94a3b8;
+      background: #ffffff;
+    }
+    .chip-tech.on {
+      border-color: #0038a8;
+      background: #eff6ff;
+      color: #0038a8;
+      font-weight: 900;
+    }
+    .chip-box {
+      width: 10px;
+      height: 10px;
+      border: 1px solid currentColor;
+      border-radius: 2px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 8px;
+      line-height: 1;
+      flex-shrink: 0;
+    }
+
+    /* Hoja izquierda (Planta) */
+    .grid-pliegos {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      column-gap: 18px;
+      row-gap: 2px;
+    }
+    .fila-pliego {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-bottom: 1px solid #e2e8f0;
+      padding: 2px 0;
+      font-size: 8.5px;
+      font-weight: 700;
+    }
+    .tab-operarios {
+      width: 100%;
+      border-collapse: collapse;
+      border: 1.25px solid #111827;
+    }
+    .tab-operarios th {
+      background: #f1f5f9;
+      font-size: 8px;
+      font-weight: 800;
+      border: 1px solid #111827;
+      padding: 4px 6px;
+      text-transform: uppercase;
+      color: #111827;
+    }
+    .tab-operarios td {
+      border: 1px solid #94a3b8;
+      padding: 5px 6px;
+      font-size: 8.5px;
+      font-weight: 700;
+      color: #334155;
+    }
+    .caja-vacia {
+      border: 1px solid #334155;
+      border-radius: 2px;
+      display: inline-block;
+      height: 15px;
+      background: #ffffff;
+    }
 
     @media print {
-      .no-print { display: none !important; }
-      body { padding: 0 !important; background: white; }
-      .documento-a3 { box-shadow: none; margin: 0; width: 420mm; height: 297mm; padding: 10mm; }
+      .no-print {
+        display: none !important;
+      }
+      body {
+        padding: 0 !important;
+        background: #ffffff;
+      }
+      .documento-a3 {
+        box-shadow: none;
+        margin: 0;
+        width: 420mm;
+        height: 297mm;
+        padding: 8mm 9mm;
+      }
     }
   </style>
 </head>
 <body>
 
+  <!-- Barra de controles en pantalla -->
   <div class="barra-controles no-print">
     <div class="titulo-barra">
-      Tolkio Organizer <span class="tag">Ficha A3</span> — Parte #{numParte}
+      Tolkio Organizer <span class="tag">Ficha A3</span> — Parte #{numParte} · {deconstruido.cliente}
     </div>
     <div id="estado" class="estado-proceso">
-      Vista previa lista para imprimir o descargar
+      Vista previa lista para imprimir en A3 apaisado o descargar PDF
     </div>
     <div class="grupo-botones">
       <button id="btn-descargar" class="btn btn-primario">
@@ -226,262 +603,465 @@ const areasImpresion = ["DIGITAL", "PLOTTER", "MIMAKI", "DISEÑO", "OFFSET", "OP
   </div>
 
   <div class="documento-a3" id="lienzo-a3">
-    <!-- ================= HOJA IZQUIERDA ================= -->
-    <div class="hoja-taller">
-      <div style="border-bottom: 2px solid black; padding-bottom: 3px; display: flex; justify-content: space-between; align-items: end;">
+
+    <!-- ========================================================= -->
+    <!-- HOJA IZQUIERDA: CONTROL DE MANIPULADO Y PLANTA            -->
+    <!-- ========================================================= -->
+    <div class="hoja">
+      <!-- Cabecera de planta con referencia del parte -->
+      <div style="border-bottom: 2px solid #111827; padding-bottom: 4px; display: flex; justify-content: space-between; align-items: flex-end; gap: 8px;">
         <div>
-          <h2 style="font-size: 11.5px; font-weight: 900; text-transform: uppercase; margin: 0;">HOJA DE MANIPULADO Y CONTROL</h2>
-          <p style="font-size: 7.5px; font-weight: bold; text-transform: uppercase; color: #555; margin: 1px 0 0 0;">Uso exclusivo para operarios de planta de producción</p>
+          <h2 style="font-size: 12px; font-weight: 900; text-transform: uppercase; margin: 0; letter-spacing: 0.3px;">
+            HOJA DE MANIPULADO Y CONTROL DE PLANTA
+          </h2>
+          <p style="font-size: 8px; font-weight: 700; text-transform: uppercase; color: #64748b; margin: 1px 0 0 0;">
+            Seguimiento interno de pliegos, acabados y embalaje
+          </p>
         </div>
-        <span style="font-size: 8px; font-weight: bold; border: 1px dashed black; padding: 1px 5px;">Mesa Técnica</span>
+        <div style="text-align: right; font-size: 8.5px; font-weight: 800; color: #111827; background: #f1f5f9; border: 1px solid #cbd5e1; border-radius: 4px; padding: 3px 7px;">
+          PARTE <span class="dato-boli">#{numParte}</span> · {deconstruido.cliente} · SALIDA <span class="dato-boli">{fechaSalidaImpresa}</span>
+        </div>
       </div>
 
-      <div class="box-pliegos-lineal">
-        <span class="label-mini" style="font-weight: 900; border-bottom: 1.5px solid black; padding-bottom: 2px; margin-bottom: 4px;">Control de Pliegos de Folletos / Portadas</span>
+      <!-- Control de Pliegos -->
+      <div class="card-box">
+        <span class="label-mini" style="border-bottom: 1px solid #cbd5e1; padding-bottom: 2px; margin-bottom: 4px; color: #111827;">
+          Control de Pliegos / Portadas e Interiores
+        </span>
         <div class="grid-pliegos">
           {Array.from({ length: 16 }).map((_, i) => (
-            <div class="fila-pliego-linea">
-              <span style="color: #000; width: 55px; font-size:8.5px;">PLIEGO {i + 1}</span>
-              <span style="color: #666; font-size: 8.5px; flex-grow: 1; text-align: right; padding-right: 5px;">Tamaño: _______________________ mm</span>
-              <span style="color: #666; font-size: 8.5px; width: 65px; text-align: right;">Págs: ________</span>
+            <div class="fila-pliego">
+              <span style="color: #111827; width: 52px;">PLIEGO {i + 1}</span>
+              <span style="color: #94a3b8; flex: 1; text-align: right; padding-right: 6px;">Tamaño: ___________________ mm</span>
+              <span style="color: #94a3b8; width: 62px; text-align: right;">Págs: _______</span>
             </div>
           ))}
         </div>
       </div>
 
+      <!-- Tabla de fases de acabado -->
       <table class="tab-operarios">
         <thead>
-          <tr><th style="width: 35%; text-align: left; padding-left: 8px;">Fase de Acabado</th><th style="width: 30%;">Cantidad Confección</th><th style="width: 35%;">Operario / Firma</th></tr>
+          <tr>
+            <th style="width: 34%; text-align: left;">Fase de Acabado</th>
+            <th style="width: 31%;">Cantidad Confección</th>
+            <th style="width: 35%;">Operario / Firma</th>
+          </tr>
         </thead>
         <tbody>
-          <tr><td style="text-align: left; padding-left: 8px; font-weight: bold; color: #333; font-size:8.5px;">PLASTIFICADORA</td><td style="color: #ddd;">___________________________</td><td style="color: #ddd;">___________________________</td></tr>
-          <tr><td style="text-align: left; padding-left: 8px; font-weight: bold; color: #333; font-size:8.5px;">TROQUELADORA</td><td style="color: #ddd;">___________________________</td><td style="color: #ddd;">___________________________</td></tr>
-          <tr><td style="text-align: left; padding-left: 8px; font-weight: bold; color: #333; font-size:8.5px;">GUILLOTINA</td><td style="color: #ddd;">___________________________</td><td style="color: #ddd;">___________________________</td></tr>
-          <tr><td style="text-align: left; padding-left: 8px; font-weight: bold; color: #333; font-size:8.5px;">TREN DE ALZADO</td><td style="color: #ddd;">___________________________</td><td style="color: #ddd;">___________________________</td></tr>
+          <tr><td>PLASTIFICADORA</td><td></td><td></td></tr>
+          <tr><td>TROQUELADORA</td><td></td><td></td></tr>
+          <tr><td>GUILLOTINA</td><td></td><td></td></tr>
+          <tr><td>TREN DE ALZADO</td><td></td><td></td></tr>
+          <tr><td>ENCUADERNACIÓN / MANIPULADO</td><td></td><td></td></tr>
         </tbody>
       </table>
 
-      <div class="box-borde" style="padding: 5px 8px;">
-        <span class="label-mini" style="font-weight: 700;">Tren y Encolado Manual</span>
-        <div style="display: flex; gap: 30px; font-size: 8.5px; color: #444; font-weight: bold; margin-top: 1px;">
-          <div>Operario Ajuste: ____________________________________</div>
-          <div>Velocidad Tren: ___________________________________</div>
-        </div>
+      <!-- Tren y Encolado -->
+      <div class="card-soft" style="display: flex; justify-content: space-between; align-items: center; gap: 16px; font-size: 8.5px; font-weight: 700; color: #334155;">
+        <span class="label-mini" style="margin: 0; color: #111827;">TREN / ENCOLADO:</span>
+        <span>Operario ajuste: ___________________________</span>
+        <span>Velocidad tren: ______________________</span>
       </div>
 
-      <div class="box-cajas-matriz-taller">
-        <span class="label-mini" style="font-weight: 900; border-bottom: 1px solid black; padding-bottom: 2px; margin-bottom: 6px;">Logística de Desglose de Cajas</span>
-        <div style="display: grid; grid-template-columns: 1fr 1fr; gap-x: 25px; gap-y: 6px; align-items: center;">
-          {Array(6).fill(0).map(() => (
-            <div class="fila-matriz-cajas">
-              <span>Nº CAJAS</span> <span class="caja-vacia-escribir"></span>
-              <span style="margin-left: 4px;">UNIDS.</span> <span class="caja-vacia-unids"></span>
-            </div>
-          ))}
-        </div>
-      </div>
-
-      <div class="box-observaciones-gigante">
-        <span class="label-mini" style="font-weight: 900; border-bottom: 1.5px solid #000; padding-bottom: 2px;">Observaciones e Incidencias Técnicas de Planta</span>
-        {deconstruido.subcontrata && (
-          <div style={`margin-top: 6px; font-size: 10px; font-weight: bold; color: ${colorBoli}; text-transform: uppercase;`}>
-            SUBCONTRATA EXTERNA (TS): {deconstruido.subcontrata}
-          </div>
-        )}
-        {produccionMeta.observaciones && (
-          <div style={`margin-top: 6px; font-size: 10.5px; font-weight: bold; color: ${colorBoli}; text-transform: uppercase; white-space: pre-wrap;`}>
-            {produccionMeta.observaciones}
-          </div>
-        )}
-      </div>
-    </div>
-
-    <!-- ================= HOJA DERECHA ================= -->
-    <div class="hoja-taller" style="gap: 7.5px;">
-      <div style="display: flex; flex-direction: column; gap: 7.5px; height: 100%; width: 100%;">
-        <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1.5px solid black; padding-bottom: 4px;">
-          <div style="display: flex; align-items: center; gap: 8px; min-width: 0;">
-            <span style="font-size: 22px; font-weight: 900; letter-spacing: -0.8px;">tolkio</span>
-            <span style={`font-size: 17px; font-weight: bold; color: ${colorBoli}; text-transform: uppercase; margin-left: 5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;`}>
-              {deconstruido.cliente}
+      <!-- Logística de Desglose de Cajas -->
+      <div class="card-box">
+        <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #cbd5e1; padding-bottom: 3px; margin-bottom: 6px;">
+          <span class="label-mini" style="margin: 0; color: #111827;">Logística de Desglose de Cajas</span>
+          <div style="display: flex; gap: 6px; font-size: 8px; font-weight: 800;">
+            <span style={`padding: 1.5px 6px; border-radius: 3px; border: 1px solid ${tipoCaja === 'aero' ? '#111827' : '#cbd5e1'}; background: ${tipoCaja === 'aero' ? '#111827' : '#ffffff'}; color: ${tipoCaja === 'aero' ? '#ffffff' : '#94a3b8'};`}>
+              CAJA AERO
             </span>
-          </div>
-          <div style="border: 1.5px solid black; padding: 4px 10px; font-weight: bold; font-size: 11px; text-align: center; background: white; flex-shrink: 0;">
-            Nº PARTE: <span style={`color: ${colorBoli}; font-family: monospace; font-size: 12px; font-weight: 900;`}>{numParte}</span>
-          </div>
-        </div>
-
-        <div class="box-borde">
-          <div style="display: flex; justify-content: space-between; align-items: baseline; gap: 10px;">
-            <span class="label-mini">Descripción General del Trabajo</span>
-            {produccionMeta.pedidoCliente && (
-              <span style={`font-size: 9.5px; font-weight: 900; font-family: monospace; color: ${colorBoli}; text-transform: uppercase;`}>
-                REF: {produccionMeta.pedidoCliente}
+            <span style={`padding: 1.5px 6px; border-radius: 3px; border: 1px solid ${tipoCaja === 'anonima' ? '#111827' : '#cbd5e1'}; background: ${tipoCaja === 'anonima' ? '#111827' : '#ffffff'}; color: ${tipoCaja === 'anonima' ? '#ffffff' : '#94a3b8'};`}>
+              CAJA ANÓNIMA
+            </span>
+            {esAlbaranAnonimo && (
+              <span style="padding: 1.5px 6px; border-radius: 3px; background: #fef3c7; border: 1px solid #d97706; color: #92400e;">
+                ALBARÁN ANÓNIMO
               </span>
             )}
           </div>
-          <div style={`font-size: 12px; font-weight: bold; color: ${colorBoli}; text-transform: uppercase;`}>{deconstruido.descripcionGeneral || '---'}</div>
-          {tieneMedidasMeta && (
-            <div style={`margin-top: 4px; padding-top: 4px; border-top: 1px dashed #ccc; display: flex; gap: 16px; font-size: 9.5px; font-weight: bold; color: #333;`}>
-              {produccionMeta.tamanoA && <span>TAMAÑO A: <strong style={`color: ${colorBoli};`}>{produccionMeta.tamanoA} mm</strong></span>}
-              {produccionMeta.tamanoC && <span>TAMAÑO C: <strong style={`color: ${colorBoli};`}>{produccionMeta.tamanoC} mm</strong></span>}
-              {produccionMeta.tamanoF && <span>TAMAÑO F: <strong style={`color: ${colorBoli};`}>{produccionMeta.tamanoF} mm</strong></span>}
-              {produccionMeta.numPaginas && <span>PÁGINAS: <strong style={`color: ${colorBoli};`}>{produccionMeta.numPaginas}</strong></span>}
-            </div>
-          )}
         </div>
-
-        <div class="tabla-prod">
-          <div class="tab-header"><div>Concepto del producto</div><div style="text-align: right;">Cantidad</div></div>
-          <div style="padding: 0 8px; flex: 1; background: white;">
-            {lineasDesglose.map((d) => (
-              <div style={`display: grid; grid-template-columns: 1fr 140px; border-bottom: 1px solid #000; padding: 5px 8px; font-weight: bold; text-transform: uppercase; color: ${colorBoli};`}>
-                <div>{d.descripcionProducto}</div>
-                <div style="text-align: right; font-family: monospace; font-size:13px;">{d.cantidad ? d.cantidad.toLocaleString() : '0'}</div>
-              </div>
-            ))}
-          </div>
-        </div>
-
-        <div class="flex-row-box">
-          <div class="box-borde" style="width: 150px; background: white;">
-            <span class="label-mini">Comercial</span>
-            <div style={`font-size: 13px; font-weight: bold; color: ${colorBoli}; text-transform: uppercase; margin-top: 2px;`}>{deconstruido.comercial || '---'}</div>
-          </div>
-          <div class="box-borde flex-1" style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; align-items: center; padding-left: 10px; background: white;">
-            {areasImpresion.map((item) => (
-              <div class="chk-item">
-                <span class="chk-box" style={`color: ${colorBoli};`}>{areasActivas.includes(item) ? 'X' : ''}</span>
-                <span>{item}</span>
-              </div>
-            ))}
-          </div>
-        </div>
-
-        <div class="flex-row-box">
-          <div class="box-borde flex-1" style="display: flex; flex-wrap: wrap; align-items: center; gap: 16px; padding-left: 10px; background: white;">
-            <div class="chk-item" style="font-size: 9.5px;">
-              <span class="chk-box" style={`color: ${colorBoli};`}>{esRecogidaTaller ? 'X' : ''}</span>
-              <span>Recogida taller</span>
-            </div>
-            <div class="chk-item" style="font-size: 9.5px;">
-              <span class="chk-box" style={`color: ${colorBoli};`}>{tipoCaja === 'aero' ? 'X' : ''}</span>
-              <span>Caja Aero</span>
-            </div>
-            <div class="chk-item" style="font-size: 9.5px;">
-              <span class="chk-box" style={`color: ${colorBoli};`}>{tipoCaja === 'anonima' ? 'X' : ''}</span>
-              <span>Caja Anónima</span>
-            </div>
-            <div class="chk-item" style="font-size: 9.5px;">
-              <span class="chk-box" style={`color: ${colorBoli};`}>{esAlbaranAnonimo ? 'X' : ''}</span>
-              <span>Albarán Anónimo</span>
-            </div>
-          </div>
-          <div class="box-borde text-center font-semibold" style="width: 130px; background: white;">
-            <span class="label-mini">Entrada</span>
-            <span style={`color: ${colorBoli}; font-size: 10px;`}>{fechaEntradaImpresa}</span>
-          </div>
-          <div class="box-borde text-center font-semibold" style="width: 130px; background: white;">
-            <span class="label-mini">Salida</span>
-            <span style={`color: ${colorBoli}; font-size: 10px;`}>{deconstruido.fechaSalida}</span>
-          </div>
-        </div>
-
-        <div class="box-borde" style="min-height: 35px;">
-          <span class="label-mini">Dirección de entrega</span>
-          <div style={`font-size: 10px; font-weight: bold; color: ${colorBoli}; text-transform: uppercase; margin-top: 1px;`}>
-            {direccionImpresa}
-          </div>
-        </div>
-
-        <div class="flex-row-box">
-          <div class="box-borde flex-1">
-            <span class="label-mini">Color de portada</span>
-            <div style={`font-weight: bold; color: ${colorBoli}; font-size: 11px;`}>{deconstruido.colorPortada || '_________________'}</div>
-          </div>
-          <div class="box-borde flex-1">
-            <span class="label-mini">Color del interior</span>
-            <div style={`font-weight: bold; color: ${colorBoli}; font-size: 11px; max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;`}>{deconstruido.colorInterior || '_________________'}</div>
-          </div>
-        </div>
-
-        <div class="flex-row-box">
-          <div class="box-borde flex-1">
-            <span class="label-mini">Papel portada</span>
-            <div style={`font-weight: bold; color: ${colorBoli}; font-size: 11px;`}>{deconstruido.papelPortada || '_________________'}</div>
-          </div>
-          <div class="box-borde flex-1">
-            <span class="label-mini">Papel interior</span>
-            <div style={`font-weight: bold; color: ${colorBoli}; font-size: 11px;`}>{deconstruido.papelInterior || '_________________'}</div>
-          </div>
-        </div>
-
-        <div class="flex-row-box">
-          <div class="box-borde flex-1" style="display: grid; grid-template-columns: repeat(3, 1fr); gap-y: 3px; padding-left: 8px; background: white;">
-            {Object.keys(encuadernacion).map((k) => (
-              <div class="chk-item">
-                <span class="chk-box" style={`color: ${colorBoli};`}>{encuadernacion[k] ? 'X' : ''}</span>
-                <span>{formatearEtiqueta(k)}</span>
-              </div>
-            ))}
-          </div>
-          <div class="box-borde" style="width: 200px; display: flex; flex-direction: column; gap: 3px; justify-content: center; padding-left: 10px; background: white;">
-            <div style="font-weight: bold; font-size: 9px;">Espiral: <span style={`color: ${colorBoli}; font-weight: bold; margin-left: 4px;`}>{deconstruido.espiralColor || '___________'}</span></div>
-            <div style="font-weight: bold; font-size: 9px;">Wire-o: <span style={`color: ${colorBoli}; font-weight: bold; margin-left: 8px;`}>{deconstruido.wireOColor || '___________'}</span></div>
-          </div>
-        </div>
-
-        <div class="box-borde" style="display: grid; grid-template-columns: repeat(4, 1fr); gap-y: 4px; padding-left: 8px; background: white;">
-          {acabadosKeys.map((k) => (
-            <div class="chk-item">
-              <span class="chk-box" style={`color: ${colorBoli};`}>{acabadosRaw[k] ? 'X' : ''}</span>
-              <span>{formatearEtiqueta(k)}</span>
+        <div style="display: grid; grid-template-columns: 1fr 1fr; column-gap: 18px; row-gap: 6px;">
+          {Array(6).fill(0).map(() => (
+            <div style="display: flex; align-items: center; gap: 6px; font-size: 8.5px; font-weight: 800; color: #334155;">
+              <span>Nº CAJAS</span>
+              <span class="caja-vacia" style="width: 36px;"></span>
+              <span style="margin-left: 4px;">UNIDS.</span>
+              <span class="caja-vacia" style="flex: 1;"></span>
             </div>
           ))}
         </div>
+      </div>
 
-        <div class="flex-row-box">
-          <div class="box-borde flex-1"><span class="label-mini">Grapado</span><div style={`color: ${colorBoli}; font-weight: bold; margin-top: 1px;`}>{deconstruido.grapadoTipo || 'No'}</div></div>
-          {produccionMeta.talonariosTipo && (
-            <div class="box-borde flex-1"><span class="label-mini">Talonarios</span><div style={`color: ${colorBoli}; font-weight: bold; margin-top: 1px;`}>{produccionMeta.talonariosTipo}</div></div>
-          )}
-          <div class="box-borde flex-1"><span class="label-mini">Barniz UV</span><div style={`color: ${colorBoli}; font-weight: bold; margin-top: 1px;`}>{deconstruido.barnizUVTipo || 'No'}</div></div>
-          {produccionMeta.barnizSobreimpresion && (
-            <div class="box-borde flex-1"><span class="label-mini">B. Sobreimpr.</span><div style={`color: ${colorBoli}; font-weight: bold; margin-top: 1px;`}>{produccionMeta.barnizSobreimpresion}</div></div>
-          )}
-          <div class="box-borde flex-1"><span class="label-mini">Estamping</span><div style={`color: ${colorBoli}; font-weight: bold; margin-top: 1px;`}>{deconstruido.estampingTipo || 'No'}</div></div>
+      <!-- Notas a bolígrafo en planta -->
+      <div class="card-box" style="flex: 1; display: flex; flex-direction: column;">
+        <span class="label-mini" style="border-bottom: 1px solid #cbd5e1; padding-bottom: 2px; margin-bottom: 6px; color: #111827;">
+          Incidencias y Anotaciones de Planta (Operarios)
+        </span>
+        <div style="flex: 1; background-image: repeating-linear-gradient(to bottom, transparent 0px, transparent 19px, #e2e8f0 20px);"></div>
+      </div>
+    </div>
+
+    <!-- ========================================================= -->
+    <!-- HOJA DERECHA: PARTE DE TRABAJO PRINCIPAL                  -->
+    <!-- ========================================================= -->
+    <div class="hoja">
+
+      <!-- 1. Cabecera Protagonista: Marca + Cliente + Prioridad + Nº Parte -->
+      <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 2.5px solid #111827; padding-bottom: 5px; gap: 10px;">
+        <div style="display: flex; align-items: baseline; gap: 10px; min-width: 0; flex: 1;">
+          <span style="font-size: 20px; font-weight: 900; letter-spacing: -0.8px; color: #111827; flex-shrink: 0;">tolkio</span>
+          <span class="dato-boli" style="font-size: 16px; text-transform: uppercase; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
+            {deconstruido.cliente}
+          </span>
         </div>
 
-        <div class="box-borde" style="display: flex; flex-direction: column; gap: 5px; background: white;">
-          <div class="flex-row-box" style="justify-content: space-between; align-items: center; padding-right: 10px;">
-            <span class="label-mini" style="display:inline; margin: 0;">Laminado:</span>
-            <div class="chk-item"><span class="chk-box" style={`color: ${colorBoli};`}>{deconstruido.laminadoTipo === '1 cara' ? 'X' : ''}</span><span>1 cara</span></div>
-            <div class="chk-item"><span class="chk-box" style={`color: ${colorBoli};`}>{deconstruido.laminadoTipo === '2 caras' ? 'X' : ''}</span><span>2 caras</span></div>
-            <div class="chk-item"><span class="chk-box" style={`color: ${colorBoli};`}>{deconstruido.laminadoTipo === '2 caras diferentes' ? 'X' : ''}</span><span>2 caras diferentes</span></div>
-            {produccionMeta.laminadoEspecial && (
-              <span style={`font-size: 9px; font-weight: 900; color: ${colorBoli}; text-transform: uppercase;`}>({produccionMeta.laminadoEspecial})</span>
-            )}
-          </div>
-          <div style="display: flex; align-items: center; justify-content: space-between; font-size: 9.5px; font-weight: bold; border-top: 1px solid #000; padding-top: 5px; width: 100%;">
-            <span style="color:#666; font-size: 8.5px; width: 95px; flex-shrink: 0;">TIPO LAMINADO 1:</span>
-            {Object.keys(laminado1).map((k) => (
-              <div class="chk-item">
-                <span class="chk-box" style={`color: ${colorBoli};`}>{laminado1[k] ? 'X' : ''}</span>
-                <span>{formatearEtiqueta(k)}</span>
-              </div>
-            ))}
-          </div>
-          <div style="display: flex; align-items: center; justify-content: space-between; font-size: 9.5px; font-weight: bold; padding-top: 2px; width: 100%;">
-            <span style="color:#666; font-size: 8.5px; width: 95px; flex-shrink: 0;">TIPO LAMINADO 2:</span>
-            {Object.keys(laminado2).map((k) => (
-              <div class="chk-item">
-                <span class="chk-box" style={`color: ${colorBoli};`}>{laminado2[k] ? 'X' : ''}</span>
-                <span>{formatearEtiqueta(k)}</span>
-              </div>
-            ))}
+        <div style="display: flex; align-items: center; gap: 6px; flex-shrink: 0;">
+          {prioridadReal === 'Urgente' && <span class="sello-urgente">URGENTE</span>}
+          {prioridadReal === 'Alta' && <span class="sello-alta">PRIORIDAD ALTA</span>}
+          <div style="border: 2px solid #111827; border-radius: 4px; padding: 3px 9px; text-align: center; background: #ffffff;">
+            <span style="font-size: 7.5px; font-weight: 800; text-transform: uppercase; color: #4b5563; display: block; line-height: 1;">Nº PARTE</span>
+            <span class="dato-boli" style="font-family: monospace; font-size: 13px; font-weight: 900; line-height: 1.15;">{numParte}</span>
           </div>
         </div>
       </div>
+
+      <!-- 2. Franja de Áreas / Máquinas (Activas en negro sólido) -->
+      <div class="strip-areas">
+        {areasImpresion.map((item) => (
+          <div class={`area-pill ${areasActivas.includes(item) ? 'activa' : ''}`}>
+            {item}
+          </div>
+        ))}
+      </div>
+
+      <!-- 3. Metadatos Clave: Comercial · Diseñador · Ref Pedido · Entrada · Salida -->
+      <div class="meta-grid">
+        <div class="meta-cell">
+          <span class="label-mini">Comercial</span>
+          <div class={deconstruido.comercial ? 'dato-boli' : 'dato-muted'} style="font-size: 10px; text-transform: uppercase;">
+            {deconstruido.comercial || '—'}
+          </div>
+        </div>
+        <div class="meta-cell">
+          <span class="label-mini">Diseñador</span>
+          <div class={deconstruido.diseñador ? 'dato-boli' : 'dato-muted'} style="font-size: 10px; text-transform: uppercase;">
+            {deconstruido.diseñador || 'Sin asignar'}
+          </div>
+        </div>
+        <div class="meta-cell">
+          <span class="label-mini">Ref. / Nº Pedido</span>
+          <div class={produccionMeta.pedidoCliente ? 'dato-boli' : 'dato-muted'} style="font-size: 9.5px; font-family: monospace; text-transform: uppercase;">
+            {produccionMeta.pedidoCliente || '—'}
+          </div>
+        </div>
+        <div class="meta-cell">
+          <span class="label-mini">Fecha Entrada</span>
+          <div class="dato-boli" style="font-size: 10px; font-family: monospace;">
+            {fechaEntradaImpresa}
+          </div>
+        </div>
+        <div class="meta-cell destacada">
+          <div style="display: flex; justify-content: space-between; align-items: center;">
+            <span class="label-mini" style="color: #1e3a8a;">Fecha Salida</span>
+            {diasPlazoLabel && (
+              <span style="font-size: 7.5px; font-weight: 900; background: #1e3a8a; color: #ffffff; padding: 1px 4px; border-radius: 3px;">
+                {diasPlazoLabel}
+              </span>
+            )}
+          </div>
+          <div style="font-size: 11px; font-weight: 900; font-family: monospace; color: #b91c1c;">
+            {fechaSalidaImpresa}
+          </div>
+        </div>
+      </div>
+
+      <!-- 4. Descripción General + Medidas (A / C / F / Páginas) -->
+      <div class="card-box" style="padding: 6px 9px;">
+        <div style="display: flex; justify-content: space-between; align-items: center; gap: 10px;">
+          <div style="min-width: 0; flex: 1;">
+            <span class="label-mini">Descripción General del Trabajo</span>
+            <div class="dato-boli" style="font-size: 12px; text-transform: uppercase; line-height: 1.2;">
+              {deconstruido.descripcionGeneral || '—'}
+            </div>
+          </div>
+          {totalUnidades > 0 && (
+            <div style="background: #111827; color: #ffffff; border-radius: 4px; padding: 4px 10px; text-align: center; flex-shrink: 0;">
+              <span style="font-size: 7px; font-weight: 700; text-transform: uppercase; opacity: 0.8; display: block; line-height: 1;">TOTAL UDS</span>
+              <span style="font-family: monospace; font-size: 12px; font-weight: 900; line-height: 1.2;">{totalUnidades.toLocaleString()}</span>
+            </div>
+          )}
+        </div>
+
+        {tieneMedidasMeta && (
+          <div style="margin-top: 5px; padding-top: 4px; border-top: 1px dashed #cbd5e1; display: flex; flex-wrap: wrap; gap: 14px; font-size: 9px; font-weight: 800; color: #475569;">
+            {produccionMeta.tamanoA && <span>TAMAÑO A (ABIERTO): <strong class="dato-boli">{produccionMeta.tamanoA} mm</strong></span>}
+            {produccionMeta.tamanoC && <span>TAMAÑO C (CERRADO): <strong class="dato-boli">{produccionMeta.tamanoC} mm</strong></span>}
+            {produccionMeta.tamanoF && <span>TAMAÑO F (FINAL): <strong class="dato-boli">{produccionMeta.tamanoF} mm</strong></span>}
+            {produccionMeta.numPaginas && <span>PÁGINAS: <strong class="dato-boli">{produccionMeta.numPaginas}</strong></span>}
+          </div>
+        )}
+      </div>
+
+      <!-- 5. Tabla de Desglose de Producción (con especificaciones propias por línea en modo compuesto) -->
+      <div class="tabla-prod">
+        <div class="tabla-prod-header">
+          <div>Concepto / Producto y Especificaciones por Línea</div>
+          <div style="text-align: right;">Cantidad</div>
+        </div>
+        <div class="tabla-prod-body">
+          {lineasDesglose.length > 0 ? (
+            lineasDesglose.map((d, idx) => {
+              const spec = especificacionesPorIndice.get(idx);
+              const detallesSpec: string[] = [];
+              if (spec?.papel) detallesSpec.push(`SOPORTE: ${spec.papel}`);
+              if (spec?.laminado) detallesSpec.push(`LAMINADO: ${spec.laminado}`);
+              if (Array.isArray(spec?.acabadosLinea) && spec.acabadosLinea.length > 0) {
+                detallesSpec.push(`ACABADOS: ${spec.acabadosLinea.join(', ')}`);
+              }
+              if (spec?.notaTecnica) detallesSpec.push(spec.notaTecnica);
+
+              return (
+                <div class="linea-prod">
+                  <div class="linea-prod-main">
+                    <div>
+                      <span style="color: #64748b; font-size: 9px; margin-right: 5px;">{idx + 1}.</span>
+                      {d.descripcionProducto}
+                    </div>
+                    <div style="text-align: right; font-family: monospace; font-size: 12px;">
+                      {d.cantidad ? d.cantidad.toLocaleString() : '—'}
+                    </div>
+                  </div>
+                  {detallesSpec.length > 0 && (
+                    <div class="linea-prod-spec">
+                      ↳ {detallesSpec.join(' · ')}
+                    </div>
+                  )}
+                </div>
+              );
+            })
+          ) : (
+            <div style="padding: 14px; text-align: center; color: #94a3b8; font-size: 9.5px; font-weight: 600;">
+              Sin líneas de desglose adicionales
+            </div>
+          )}
+        </div>
+        {lineasDesglose.length > 1 && totalUnidades > 0 && (
+          <div class="tabla-prod-footer">
+            <span>Total {lineasDesglose.length} líneas</span>
+            <span class="dato-boli" style="font-family: monospace; font-size: 11px;">{totalUnidades.toLocaleString()} UDS</span>
+          </div>
+        )}
+      </div>
+
+      <!-- 6. Observaciones de Taller y Subcontrata (visibles en hoja principal) -->
+      {(produccionMeta.observaciones || deconstruido.subcontrata) && (
+        <div style="border: 1.5px solid #d97706; background: #fffbeb; border-radius: 4px; padding: 5px 9px;">
+          <span class="label-mini" style="color: #92400e;">Observaciones de Taller / Subcontrata</span>
+          {deconstruido.subcontrata && (
+            <div style="font-size: 9.5px; font-weight: 900; color: #b45309; text-transform: uppercase; margin-bottom: 2px;">
+              SUBCONTRATA EXTERNA (TS): {deconstruido.subcontrata}
+            </div>
+          )}
+          {produccionMeta.observaciones && (
+            <div style="font-size: 10px; font-weight: 800; color: #111827; text-transform: uppercase; white-space: pre-wrap;">
+              {produccionMeta.observaciones}
+            </div>
+          )}
+        </div>
+      )}
+
+      <!-- 7. Logística y Entrega (compacta en 1 bloque) -->
+      <div class="card-box" style="display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 5px 8px;">
+        <div style="min-width: 0; flex: 1;">
+          <span class="label-mini">Logística y Lugar de Entrega</span>
+          <div class="dato-boli" style="font-size: 10px; text-transform: uppercase; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
+            {esRecogidaTaller
+              ? 'RECOGIDA EN TALLER / ALMACÉN'
+              : esRepartoPropio
+                ? `REPARTO PROPIO: ${direccionImpresa}`
+                : `ENVÍO MENSAJERÍA: ${direccionImpresa}`}
+          </div>
+        </div>
+        <div style="display: flex; align-items: center; gap: 5px; flex-shrink: 0; font-size: 8px; font-weight: 900;">
+          <span style="padding: 2.5px 6px; border-radius: 3px; background: #111827; color: #ffffff;">
+            {tipoCaja === 'anonima' ? 'CAJA ANÓNIMA' : 'CAJA AERO'}
+          </span>
+          {esAlbaranAnonimo && (
+            <span style="padding: 2.5px 6px; border-radius: 3px; background: #fef3c7; border: 1px solid #d97706; color: #92400e;">
+              ALBARÁN ANÓNIMO
+            </span>
+          )}
+        </div>
+      </div>
+
+      <!-- 8. Soportes y Tintas (1 fila limpia si no hay portada; 2 columnas si hay portada distinta) -->
+      {tienePortada ? (
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 6px;">
+          <div class="card-box">
+            <span class="label-mini">Portada — Papel y Tintas</span>
+            <div style="display: flex; justify-content: space-between; align-items: baseline; gap: 8px;">
+              <span class={deconstruido.papelPortada ? 'dato-boli' : 'dato-muted'} style="font-size: 10px; text-transform: uppercase;">
+                {deconstruido.papelPortada || '—'}
+              </span>
+              <span class={deconstruido.colorPortada ? 'dato-boli' : 'dato-muted'} style="font-size: 10px; font-family: monospace; flex-shrink: 0;">
+                {deconstruido.colorPortada || '—'}
+              </span>
+            </div>
+          </div>
+          <div class="card-box">
+            <span class="label-mini">Interior — Papel y Tintas</span>
+            <div style="display: flex; justify-content: space-between; align-items: baseline; gap: 8px;">
+              <span class={deconstruido.papelInterior ? 'dato-boli' : 'dato-muted'} style="font-size: 10px; text-transform: uppercase;">
+                {deconstruido.papelInterior || '—'}
+              </span>
+              <span class={deconstruido.colorInterior ? 'dato-boli' : 'dato-muted'} style="font-size: 10px; font-family: monospace; flex-shrink: 0;">
+                {deconstruido.colorInterior || '—'}
+              </span>
+            </div>
+          </div>
+        </div>
+      ) : (
+        <div class="card-box" style="display: grid; grid-template-columns: 1.8fr 1fr; gap: 10px;">
+          <div>
+            <span class="label-mini">Soporte / Papel General</span>
+            <div class={deconstruido.papelInterior ? 'dato-boli' : 'dato-muted'} style="font-size: 10.5px; text-transform: uppercase;">
+              {deconstruido.papelInterior || 'Ver especificaciones por línea / Sin especificar'}
+            </div>
+          </div>
+          <div style="border-left: 1px solid #e2e8f0; padding-left: 10px;">
+            <span class="label-mini">Tintas Generales</span>
+            <div class={deconstruido.colorInterior ? 'dato-boli' : 'dato-muted'} style="font-size: 10.5px; font-family: monospace; text-transform: uppercase;">
+              {deconstruido.colorInterior || '—'}
+            </div>
+          </div>
+        </div>
+      )}
+
+      <!-- 9. Mecanizado -->
+      <div class="card-box" style="padding: 5px 8px;">
+        <span class="label-mini" style="margin-bottom: 4px;">Mecanizado y Manipulado</span>
+        <div class="chips-grid-4">
+          {LISTA_MECANIZADO.map((item) => {
+            const on = Boolean(acabadosRaw[item.key]);
+            return (
+              <div class={`chip-tech ${on ? 'on' : ''}`}>
+                <span class="chip-box">{on ? '✓' : ''}</span>
+                <span>{item.label}</span>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      <!-- 10. Laminado + Acabados de Superficie -->
+      <div class="card-box" style="padding: 5px 8px; display: flex; flex-direction: column; gap: 5px;">
+        <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px;">
+          <span class="label-mini" style="margin: 0;">Laminado</span>
+          {esSinLaminado ? (
+            <span class="dato-muted" style="font-size: 9px; text-transform: uppercase;">SIN LAMINADO</span>
+          ) : (
+            <div style="display: flex; align-items: center; gap: 6px;">
+              <span style="background: #111827; color: #ffffff; font-size: 8.5px; font-weight: 800; padding: 2px 7px; border-radius: 3px; text-transform: uppercase;">
+                {deconstruido.laminadoTipo}
+              </span>
+              {produccionMeta.laminadoEspecial && (
+                <span class="dato-boli" style="font-size: 9px; text-transform: uppercase;">
+                  ({produccionMeta.laminadoEspecial})
+                </span>
+              )}
+            </div>
+          )}
+        </div>
+
+        {!esSinLaminado && (
+          <div style="display: flex; flex-direction: column; gap: 4px; padding-top: 4px; border-top: 1px solid #e2e8f0;">
+            <div style="display: flex; align-items: center; gap: 6px;">
+              <span style="font-size: 7.5px; font-weight: 800; color: #475569; width: 64px; flex-shrink: 0; text-transform: uppercase;">
+                {deconstruido.laminadoTipo === '2 caras' ? 'AMBAS CARAS:' : 'CARA 1:'}
+              </span>
+              <div style="display: grid; grid-template-columns: repeat(5, 1fr); gap: 3px; flex: 1;">
+                {LISTA_LAMINADOS.map((lam) => {
+                  const on = Boolean(laminado1[lam.key]);
+                  return (
+                    <div class={`chip-tech ${on ? 'on' : ''}`}>
+                      <span class="chip-box">{on ? '✓' : ''}</span>
+                      <span>{lam.label}</span>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            {deconstruido.laminadoTipo === '2 caras diferentes' && (
+              <div style="display: flex; align-items: center; gap: 6px;">
+                <span style="font-size: 7.5px; font-weight: 800; color: #475569; width: 64px; flex-shrink: 0; text-transform: uppercase;">
+                  CARA 2:
+                </span>
+                <div style="display: grid; grid-template-columns: repeat(5, 1fr); gap: 3px; flex: 1;">
+                  {LISTA_LAMINADOS.map((lam) => {
+                    const on = Boolean(laminado2[lam.key]);
+                    return (
+                      <div class={`chip-tech ${on ? 'on' : ''}`}>
+                        <span class="chip-box">{on ? '✓' : ''}</span>
+                        <span>{lam.label}</span>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
+        <!-- Barniz UV · B. Sobreimpresión · Estamping · Grapado · Talonarios -->
+        <div style="display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; padding-top: 4px; border-top: 1px solid #e2e8f0;">
+          <div style="padding: 2px 4px; border-radius: 3px; background: #f8fafc; border: 1px solid #e2e8f0;">
+            <span class="label-mini" style="font-size: 7px;">Barniz UVI</span>
+            <span class={barnizUVMostrar !== 'No' ? 'dato-boli' : 'dato-muted'} style="font-size: 9px; text-transform: uppercase;">{barnizUVMostrar}</span>
+          </div>
+          <div style="padding: 2px 4px; border-radius: 3px; background: #f8fafc; border: 1px solid #e2e8f0;">
+            <span class="label-mini" style="font-size: 7px;">B. Sobreimpr.</span>
+            <span class={barnizSobreMostrar !== 'No' ? 'dato-boli' : 'dato-muted'} style="font-size: 9px; text-transform: uppercase;">{barnizSobreMostrar}</span>
+          </div>
+          <div style="padding: 2px 4px; border-radius: 3px; background: #f8fafc; border: 1px solid #e2e8f0;">
+            <span class="label-mini" style="font-size: 7px;">Estamping</span>
+            <span class={estampingMostrar !== 'No' ? 'dato-boli' : 'dato-muted'} style="font-size: 9px; text-transform: uppercase;">{estampingMostrar}</span>
+          </div>
+          <div style="padding: 2px 4px; border-radius: 3px; background: #f8fafc; border: 1px solid #e2e8f0;">
+            <span class="label-mini" style="font-size: 7px;">Rev. Grapada</span>
+            <span class={grapadoMostrar !== 'No' ? 'dato-boli' : 'dato-muted'} style="font-size: 9px; text-transform: uppercase;">{grapadoMostrar}</span>
+          </div>
+          <div style="padding: 2px 4px; border-radius: 3px; background: #f8fafc; border: 1px solid #e2e8f0;">
+            <span class="label-mini" style="font-size: 7px;">Talonarios</span>
+            <span class={talonariosMostrar !== 'No' ? 'dato-boli' : 'dato-muted'} style="font-size: 9px; text-transform: uppercase;">{talonariosMostrar}</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- 11. Encuadernación (compacta, resaltando lo activo) -->
+      <div class="card-box" style="padding: 5px 8px;">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px;">
+          <span class="label-mini" style="margin: 0;">Encuadernación</span>
+          <div style="display: flex; gap: 12px; font-size: 8.5px; font-weight: 700;">
+            <span>ESPIRAL: <strong class={deconstruido.espiralColor ? 'dato-boli' : 'dato-muted'}>{deconstruido.espiralColor || '—'}</strong></span>
+            <span>WIRE-O: <strong class={deconstruido.wireOColor ? 'dato-boli' : 'dato-muted'}>{deconstruido.wireOColor || '—'}</strong></span>
+          </div>
+        </div>
+        <div class="chips-grid-7">
+          {LISTA_ENCUADERNACION.map((item) => {
+            const on = Boolean(encuadernacion[item.key]);
+            return (
+              <div class={`chip-tech ${on ? 'on' : ''}`} style="justify-content: center; padding: 2px 3px; font-size: 7.5px;">
+                <span class="chip-box" style="width: 9px; height: 9px;">{on ? '✓' : ''}</span>
+                <span>{item.label}</span>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
     </div>
   </div>
 
@@ -506,36 +1086,29 @@ const areasImpresion = ["DIGITAL", "PLOTTER", "MIMAKI", "DISEÑO", "OFFSET", "OP
 
       function descargarParteComoPDF() {
         if (typeof html2pdf === 'undefined') {
-          txtEstado.innerText = "Error: Librería PDF no cargada.";
-          txtEstado.style.color = "#FF4B4B";
+          txtEstado.innerText = 'Error: Librería PDF no cargada.';
+          txtEstado.style.color = '#f87171';
           return;
         }
 
-        txtEstado.innerText = "Generando archivo PDF...";
-        txtEstado.style.color = "#FFB020";
-        btnDescargar.disabled = true;
-
+        txtEstado.innerText = 'Generando archivo PDF...';
         html2pdf()
           .set(opcionesPDF)
           .from(elementoA3)
           .save()
           .then(() => {
-            txtEstado.innerText = "¡PDF descargado con éxito!";
-            txtEstado.style.color = "#47D173";
-            btnDescargar.disabled = false;
+            txtEstado.innerText = `PDF parte-${numParte}.pdf descargado correctamente.`;
+            txtEstado.style.color = '#34d399';
           })
-          .catch((error) => {
-            console.error(error);
-            txtEstado.innerText = "Error al compilar el PDF.";
-            txtEstado.style.color = "#FF4B4B";
-            btnDescargar.disabled = false;
+          .catch((err) => {
+            console.error('Error al generar PDF:', err);
+            txtEstado.innerText = 'Error al generar PDF. Puedes usar "Imprimir Físico".';
+            txtEstado.style.color = '#f87171';
           });
       }
 
-      btnDescargar.addEventListener('click', descargarParteComoPDF);
-      btnImprimir.addEventListener('click', () => {
-        window.print();
-      });
+      btnDescargar?.addEventListener('click', descargarParteComoPDF);
+      btnImprimir?.addEventListener('click', () => window.print());
     });
   </script>
 </body>

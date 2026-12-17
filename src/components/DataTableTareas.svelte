@@ -20,6 +20,9 @@
     ArrowUpDown,
     Flag,
     FileText,
+    Store,
+    Car,
+    Truck,
   } from "lucide-svelte";
   import {
     Table,
@@ -41,6 +44,8 @@
   import {
     LISTA_PRIORIDADES,
     PRIORIDADES_ESTILOS,
+    TIPOS_ENTREGA,
+    obtenerLogisticaTarea,
     evaluarVencimiento,
   } from "../utils/constants";
 
@@ -55,6 +60,7 @@
     area: string;
     fechaSalida: string;
     subcontrata: string | null;
+    acabadosJson?: string | null;
     desgloses?: Array<{ descripcionProducto: string; cantidad: number | null }>;
   };
 
@@ -68,6 +74,7 @@
     onEliminarTarea = (_numParte: number | string) => {},
     onActualizarEstadoRapido = (_numParte: number | string, _estado: string) => {},
     onActualizarPrioridadRapida = (_numParte: number | string, _prioridad: string) => {},
+    onActualizarEntregaRapida = (_numParte: number | string, _tipoEntrega: string) => {},
   }: {
     tareas?: Tarea[];
     workspace?: string;
@@ -78,6 +85,7 @@
     onEliminarTarea?: (numParte: number | string) => void;
     onActualizarEstadoRapido?: (numParte: number | string, estado: string) => void;
     onActualizarPrioridadRapida?: (numParte: number | string, prioridad: string) => void;
+    onActualizarEntregaRapida?: (numParte: number | string, tipoEntrega: string) => void;
   } = $props();
 
   const ICONOS_ESTADO_LUCIDE: Record<string, any> = {
@@ -383,6 +391,7 @@
           <TableHead class="w-36 pl-6">Estado</TableHead>
           <TableHead>Parte / Trabajo</TableHead>
           <TableHead class="w-32">Prioridad</TableHead>
+          <TableHead class="w-36">Envío</TableHead>
           <TableHead class="w-40">Entrega</TableHead>
           <TableHead class="w-32">Área</TableHead>
           <TableHead class="text-right pr-6 w-28">Acciones</TableHead>
@@ -394,6 +403,7 @@
           {@const estadoVisible = tarea.estado === "Urgente" ? "Por hacer" : (tarea.estado || "Por hacer")}
           {@const prioridadVisible = tarea.estado === "Urgente" ? "Urgente" : (tarea.prioridad || "Normal")}
           {@const venc = evaluarVencimiento(tarea.fechaSalida, estadoVisible)}
+          {@const logistica = obtenerLogisticaTarea(tarea.acabadosJson)}
           {@const totalUds = totalUnidadesTarea(tarea)}
           <TableRow class={venc.tipo === "atrasado" ? "bg-rose-500/[0.03]" : ""}>
             <TableCell class="pl-6">
@@ -461,12 +471,32 @@
             </TableCell>
 
             <TableCell>
+              <span
+                class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[10px] font-semibold border whitespace-nowrap
+                  {logistica.tipoEntrega === 'reparto'
+                    ? 'bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 border-indigo-500/20'
+                    : logistica.tipoEntrega === 'envio'
+                      ? 'bg-sky-500/10 text-sky-700 dark:text-sky-300 border-sky-500/20'
+                      : 'bg-muted text-muted-foreground border-border'}"
+                title={logistica.tipoEntrega === 'reparto' ? 'Reparto propio' : logistica.tipoEntrega === 'envio' ? 'Envío mensajería' : 'Recogida en taller'}
+              >
+                {#if logistica.tipoEntrega === "reparto"}
+                  <Car size={11} class="flex-shrink-0" /> Reparto
+                {:else if logistica.tipoEntrega === "envio"}
+                  <Truck size={11} class="flex-shrink-0" /> Mensajería
+                {:else}
+                  <Store size={11} class="flex-shrink-0" /> Taller
+                {/if}
+              </span>
+            </TableCell>
+
+            <TableCell>
               <div class="flex flex-col items-start gap-1">
-                <span class="text-xs font-semibold text-foreground tabular-nums">
+                <span class="text-xs font-semibold text-foreground tabular-nums whitespace-nowrap">
                   {tarea.fechaSalida || "Sin fecha"}
                 </span>
                 {#if venc.etiqueta}
-                  <span class="text-[9px] font-bold px-2 py-0.5 rounded-md uppercase tracking-wider border {venc.clase}">
+                  <span class="text-[9px] font-bold px-2 py-0.5 rounded-md uppercase tracking-wider border whitespace-nowrap {venc.clase}">
                     {venc.etiqueta}
                   </span>
                 {/if}
@@ -550,6 +580,27 @@
                     </DropdownMenuGroup>
 
                     <DropdownMenuSeparator />
+                    <DropdownMenuGroup>
+                      <DropdownMenuLabel>Tipo de entrega</DropdownMenuLabel>
+                      {#each TIPOS_ENTREGA as ent}
+                        {#if ent.id !== logistica.tipoEntrega}
+                          <DropdownMenuItem
+                            onSelect={() => onActualizarEntregaRapida(tarea.numParte, ent.id)}
+                          >
+                            {#if ent.id === "reparto"}
+                              <Car size={13} class="flex-shrink-0 text-indigo-500" />
+                            {:else if ent.id === "envio"}
+                              <Truck size={13} class="flex-shrink-0 text-sky-500" />
+                            {:else}
+                              <Store size={13} class="flex-shrink-0 text-muted-foreground" />
+                            {/if}
+                            <span>{ent.label}</span>
+                          </DropdownMenuItem>
+                        {/if}
+                      {/each}
+                    </DropdownMenuGroup>
+
+                    <DropdownMenuSeparator />
                     <DropdownMenuItem
                       onSelect={() => onEliminarTarea(tarea.numParte)}
                       class="text-destructive focus:bg-destructive/10"
@@ -564,7 +615,7 @@
           </TableRow>
         {:else}
           <TableRow>
-            <TableCell colspan={6} class="px-6 py-12 text-center text-xs font-semibold text-muted-foreground">
+            <TableCell colspan={7} class="px-6 py-12 text-center text-xs font-semibold text-muted-foreground">
               <SearchX size={24} strokeWidth={1.5} class="mx-auto mb-1 opacity-40" />
               <span>No hay órdenes que coincidan con los filtros actuales.</span>
             </TableCell>

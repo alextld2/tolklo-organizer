@@ -9,7 +9,11 @@
     FileText,
     ChevronRight,
     Check,
+    Truck,
+    Store,
+    Car,
   } from "lucide-svelte";
+  import { TIPOS_ENTREGA, obtenerLogisticaTarea } from "../utils/constants";
 
   export let trabajosIniciales: any[] = [];
   export let desglosesIniciales: any[] = [];
@@ -519,9 +523,52 @@
     showStateSubmenu = false;
   }
 
+  let showDeliverySubmenu = false;
+
+  async function cambiarTipoEntrega(trabajoTarget: any, nuevoTipo: string) {
+    if (!trabajoTarget || !nuevoTipo) return;
+    const numParteStr = trabajoTarget.numParte;
+    const originalAcabados = trabajoTarget.acabadosJson;
+    const labelEntrega = TIPOS_ENTREGA.find((e) => e.id === nuevoTipo)?.label || nuevoTipo;
+
+    let nuevoAcabados = originalAcabados;
+    try {
+      const parsed = originalAcabados ? JSON.parse(originalAcabados) : {};
+      parsed._logistica = { ...(parsed._logistica || {}), tipoEntrega: nuevoTipo };
+      nuevoAcabados = JSON.stringify(parsed);
+    } catch {}
+
+    trabajos = trabajos.map((t) =>
+      t.numParte === numParteStr ? { ...t, acabadosJson: nuevoAcabados } : t,
+    );
+    if (selectedTrabajo && selectedTrabajo.numParte === numParteStr) {
+      selectedTrabajo = { ...selectedTrabajo, acabadosJson: nuevoAcabados };
+    }
+
+    try {
+      const response = await fetch("/api/actualizar-tarea", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          id: numParteStr,
+          tipoEntrega: nuevoTipo,
+          workspaceId: trabajoTarget.workspaceId,
+        }),
+      });
+      if (!response.ok) throw new Error("Error al actualizar entrega");
+      showToast(`Entrega de #${numParteStr} cambiada a "${labelEntrega}"`, "success");
+    } catch {
+      trabajos = trabajos.map((t) =>
+        t.numParte === numParteStr ? { ...t, acabadosJson: originalAcabados } : t,
+      );
+      showToast("Error al actualizar el tipo de entrega", "error");
+    }
+  }
+
   function closeContextMenu() {
     contextMenuTrabajo = null;
     showStateSubmenu = false;
+    showDeliverySubmenu = false;
   }
 
   // Controladores de accesibilidad seguros para evitar errores sintácticos de Svelte en "keydown"
@@ -1401,6 +1448,61 @@
                   <Check class="w-3.5 h-3.5 text-teal-500" />
                 {/if}
               </button>
+            </div>
+          {/if}
+        </div>
+
+        <!-- Submenú de Tipo de Entrega -->
+        <div
+          class="relative"
+          on:mouseenter={() => {
+            showDeliverySubmenu = true;
+            showStateSubmenu = false;
+          }}
+          on:mouseleave={() => (showDeliverySubmenu = false)}
+        >
+          <button
+            type="button"
+            class="w-full flex cursor-pointer select-none items-center justify-between rounded-xl px-3 py-2 text-[11px] font-semibold text-[#1A1D21] dark:text-[#EDF0F3] hover:bg-gray-100/80 dark:hover:bg-gray-800/60"
+          >
+            <div class="flex items-center gap-2">
+              <Truck class="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" />
+              <span>Tipo de entrega</span>
+            </div>
+            <ChevronRight class="w-3.5 h-3.5 text-slate-400" />
+          </button>
+
+          {#if showDeliverySubmenu}
+            {@const logActual = obtenerLogisticaTarea(contextMenuTrabajo.acabadosJson)}
+            <div
+              class="absolute top-0 {contextMenuSubmenuLeft
+                ? 'right-full mr-1.5'
+                : 'left-full ml-1.5'} z-[101] min-w-[180px] rounded-2xl border border-gray-200/80 dark:border-[#232830] bg-white/95 dark:bg-[#1E2228]/95 p-1.5 shadow-xl backdrop-blur-xl animate-scale-up"
+            >
+              {#each TIPOS_ENTREGA as ent}
+                <button
+                  type="button"
+                  on:click={() => {
+                    cambiarTipoEntrega(contextMenuTrabajo, ent.id);
+                    closeContextMenu();
+                  }}
+                  class="w-full flex cursor-pointer select-none items-center justify-between rounded-xl px-3 py-2 text-[11px] font-semibold text-[#1A1D21] dark:text-[#EDF0F3] hover:bg-gray-100/80 dark:hover:bg-gray-800/60"
+                >
+                  <div class="flex items-center gap-2">
+                    {#if ent.id === "reparto"}
+                      <Car class="w-3.5 h-3.5 text-indigo-500" />
+                    {:else if ent.id === "envio"}
+                      <Truck class="w-3.5 h-3.5 text-sky-500" />
+                    {:else}
+                      <Store class="w-3.5 h-3.5 text-slate-400" />
+                    {/if}
+                    <span>{ent.label}</span>
+                  </div>
+                  {#if logActual.tipoEntrega === ent.id}
+                    <Check class="w-3.5 h-3.5 text-teal-500" />
+                  {/if}
+                </button>
+              {/each}
             </div>
           {/if}
         </div>

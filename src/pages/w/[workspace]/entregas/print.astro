@@ -1,0 +1,396 @@
+---
+// src/pages/w/[workspace]/entregas/print.astro
+import { db, Trabajo, DesgloseTrabajo, eq } from 'astro:db';
+import { obtenerLogisticaTarea } from '../../../../utils/constants';
+
+export const prerender = false;
+
+const { workspace } = Astro.params;
+if (!workspace) {
+  return Astro.redirect('/w/produccion/tasks');
+}
+
+const tipoParam = (Astro.url.searchParams.get('tipo') || 'reparto').toLowerCase();
+const tipoEntregaFiltro: 'taller' | 'reparto' | 'envio' =
+  tipoParam === 'taller' ? 'taller' : tipoParam === 'envio' ? 'envio' : 'reparto';
+const incluirTerminados = Astro.url.searchParams.get('terminados') === '1';
+
+const filasBD = await db
+  .select()
+  .from(Trabajo)
+  .leftJoin(DesgloseTrabajo, eq(Trabajo.numParte, DesgloseTrabajo.numParte))
+  .where(eq(Trabajo.workspaceId, workspace));
+
+const mapaTrabajos = new Map<string, any>();
+
+for (const fila of filasBD) {
+  const t = fila.Trabajo;
+  const d = fila.DesgloseTrabajo;
+  if (!mapaTrabajos.has(t.numParte)) {
+    const log = obtenerLogisticaTarea(t.acabadosJson);
+    let pedidoCliente = '';
+    try {
+      const parsed = t.acabadosJson ? JSON.parse(t.acabadosJson) : {};
+      pedidoCliente = parsed?._produccion?.pedidoCliente || '';
+    } catch {}
+
+    mapaTrabajos.set(t.numParte, {
+      numParte: t.numParte,
+      cliente: t.cliente,
+      descripcionGeneral: t.descripcionGeneral || '',
+      estado: t.estado === 'Urgente' ? 'Imprimiendo' : (t.estado || 'Por hacer'),
+      prioridad: t.estado === 'Urgente' ? 'Urgente' : (t.prioridad || 'Normal'),
+      fechaSalida: t.fechaSalida || '',
+      area: t.area || 'DIGITAL',
+      logistica: log,
+      pedidoCliente,
+      totalUnidades: 0,
+    });
+  }
+  if (d && d.descripcionProducto) {
+    mapaTrabajos.get(t.numParte).totalUnidades += Number(d.cantidad) || 0;
+  }
+}
+
+const todosTrabajos = Array.from(mapaTrabajos.values());
+
+const filtrarPorTipo = (tipo: 'taller' | 'reparto' | 'envio') =>
+  todosTrabajos.filter((t) => {
+    if (!incluirTerminados && t.estado === 'Terminado') return false;
+    return t.logistica.tipoEntrega === tipo;
+  });
+
+const pesoPrioridad = (p: string) =>
+  p === 'Urgente' ? 0 : p === 'Alta' ? 1 : p === 'Pausa' ? 3 : 2;
+
+const listado = filtrarPorTipo(tipoEntregaFiltro).sort((a, b) => {
+  if (a.estado === 'Terminado' && b.estado !== 'Terminado') return 1;
+  if (b.estado === 'Terminado' && a.estado !== 'Terminado') return -1;
+  const pDiff = pesoPrioridad(a.prioridad) - pesoPrioridad(b.prioridad);
+  if (pDiff !== 0) return pDiff;
+  return (a.fechaSalida || '9999-12-31').localeCompare(b.fechaSalida || '9999-12-31');
+});
+
+const conteos = {
+  taller: filtrarPorTipo('taller').length,
+  reparto: filtrarPorTipo('reparto').length,
+  envio: filtrarPorTipo('envio').length,
+};
+
+const formatearFechaES = (valor: string): string => {
+  if (!valor) return '—';
+  const str = String(valor).trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(str)) {
+    const [y, m, d] = str.split('-');
+    return `${d}/${m}/${y}`;
+  }
+  return str;
+};
+
+const fechaHoy = new Date().toLocaleDateString('es-ES', {
+  day: '2-digit',
+  month: '2-digit',
+  year: 'numeric',
+});
+const horaHoy = new Date().toLocaleTimeString('es-ES', {
+  hour: '2-digit',
+  minute: '2-digit',
+});
+
+const tituloTipo = {
+  taller: 'Recogida en Taller / Almacén',
+  reparto: 'Reparto Propio',
+  envio: 'Envío por Mensajería',
+}[tipoEntregaFiltro];
+---
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <link rel="icon" type="image/svg+xml" href="/favicon-app.svg" />
+  <title>Listado {tituloTipo} — Tolkio Organizer</title>
+  <style>
+    @page {
+      size: A4 portrait;
+      margin: 18mm;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      font-family: 'Segoe UI', Arial, Helvetica, sans-serif;
+      color: #000000;
+      background: #f3f4f6;
+      margin: 0;
+      padding: 16px;
+      font-size: 11px;
+      line-height: 1.4;
+    }
+
+    @media screen {
+      body {
+        padding-top: 72px;
+      }
+    }
+
+    /* Barra superior solo en pantalla */
+    .toolbar {
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      height: 54px;
+      background: #111827;
+      color: #ffffff;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 22px;
+      z-index: 1000;
+      gap: 10px;
+    }
+    .tabs {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .tab-link {
+      text-decoration: none;
+      color: #d1d5db;
+      font-size: 11px;
+      font-weight: 600;
+      padding: 6px 11px;
+      border-radius: 7px;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .tab-link.activa {
+      background: #ffffff;
+      color: #111827;
+      border-color: #ffffff;
+      font-weight: 700;
+    }
+    .toolbar-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .btn {
+      padding: 6px 13px;
+      border-radius: 7px;
+      font-size: 11px;
+      font-weight: 700;
+      cursor: pointer;
+      border: none;
+      text-decoration: none;
+    }
+    .btn-primary {
+      background: #ffffff;
+      color: #111827;
+    }
+    .btn-secondary {
+      background: rgba(255, 255, 255, 0.12);
+      color: #f3f4f6;
+      border: 1px solid rgba(255, 255, 255, 0.18);
+    }
+
+    /* Hoja A4 minimalista (mismo estilo que listados de área) */
+    .hoja-a4 {
+      width: 210mm;
+      min-height: 277mm;
+      margin: 0 auto;
+      background: #ffffff;
+      padding: 16mm 16mm;
+      box-shadow: 0 8px 28px rgba(0, 0, 0, 0.08);
+    }
+
+    .header-block {
+      width: 100%;
+      border-bottom: 2px solid #000000;
+      padding-bottom: 10px;
+      margin-bottom: 18px;
+    }
+    .title-main {
+      font-size: 15px;
+      font-weight: 700;
+      text-transform: uppercase;
+      margin: 0;
+    }
+    .meta-sub {
+      font-size: 10px;
+      margin-top: 4px;
+      color: #222222;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+    }
+    th {
+      padding: 7px 5px;
+      font-size: 10px;
+      font-weight: 700;
+      text-transform: uppercase;
+      border-bottom: 2px solid #000000;
+      text-align: left;
+    }
+    td {
+      padding: 10px 5px;
+      border-bottom: 1px dashed #000000;
+      vertical-align: top;
+    }
+    .bold {
+      font-weight: 700;
+    }
+    .sub-line {
+      font-size: 9.5px;
+      margin-top: 2px;
+      color: #222222;
+    }
+    .dir-line {
+      font-size: 9.5px;
+      margin-top: 3px;
+      font-weight: 700;
+    }
+    .tag-inline {
+      display: inline-block;
+      font-size: 8.5px;
+      font-weight: 700;
+      border: 1px solid #000000;
+      padding: 0 4px;
+      margin-top: 2px;
+      text-transform: uppercase;
+    }
+    .empty-msg {
+      padding: 32px 0;
+      text-align: center;
+      font-size: 11px;
+      color: #555555;
+    }
+
+    @media print {
+      .no-print {
+        display: none !important;
+      }
+      body {
+        background: #ffffff;
+        padding: 0;
+      }
+      .hoja-a4 {
+        width: 100%;
+        min-height: auto;
+        padding: 0;
+        box-shadow: none;
+      }
+      tr {
+        break-inside: avoid;
+      }
+    }
+  </style>
+</head>
+<body>
+
+  <div class="toolbar no-print">
+    <div class="tabs">
+      <a href={`/w/${workspace}/entregas/print?tipo=taller${incluirTerminados ? '&terminados=1' : ''}`} class={`tab-link ${tipoEntregaFiltro === 'taller' ? 'activa' : ''}`}>
+        Taller ({conteos.taller})
+      </a>
+      <a href={`/w/${workspace}/entregas/print?tipo=reparto${incluirTerminados ? '&terminados=1' : ''}`} class={`tab-link ${tipoEntregaFiltro === 'reparto' ? 'activa' : ''}`}>
+        Reparto Propio ({conteos.reparto})
+      </a>
+      <a href={`/w/${workspace}/entregas/print?tipo=envio${incluirTerminados ? '&terminados=1' : ''}`} class={`tab-link ${tipoEntregaFiltro === 'envio' ? 'activa' : ''}`}>
+        Mensajería ({conteos.envio})
+      </a>
+    </div>
+
+    <div class="toolbar-actions">
+      <a
+        href={`/w/${workspace}/entregas/print?tipo=${tipoEntregaFiltro}${incluirTerminados ? '' : '&terminados=1'}`}
+        class="btn btn-secondary"
+      >
+        {incluirTerminados ? 'Solo activos' : 'Incluir terminados'}
+      </a>
+      <button type="button" onclick="window.print()" class="btn btn-primary">
+        Imprimir
+      </button>
+    </div>
+  </div>
+
+  <div class="hoja-a4">
+    <div class="header-block">
+      <div class="title-main">
+        Tolkio Organizer — {tituloTipo}
+      </div>
+      <div class="meta-sub">
+        EMISIÓN: {fechaHoy} - {horaHoy} | {listado.length} {listado.length === 1 ? 'PARTE' : 'PARTES'} {incluirTerminados ? '(ACTIVOS Y TERMINADOS)' : '(ACTIVOS)'}
+      </div>
+    </div>
+
+    {listado.length > 0 ? (
+      <table>
+        <thead>
+          <tr>
+            <th style="width: 14%;">Nº PARTE</th>
+            <th style="width: 54%;">
+              {tipoEntregaFiltro === 'taller' ? 'DESCRIPCIÓN / CLIENTE' : 'CLIENTE / DESCRIPCIÓN / DIRECCIÓN'}
+            </th>
+            <th style="width: 18%;">CAJA / ALBARÁN</th>
+            <th style="width: 14%;">F. SALIDA</th>
+          </tr>
+        </thead>
+        <tbody>
+          {listado.map((t) => (
+            <tr>
+              <td class="bold">
+                #{t.numParte}
+                {t.prioridad === 'Urgente' && (
+                  <div class="tag-inline">URGENTE</div>
+                )}
+              </td>
+
+              <td>
+                <div class="bold">
+                  {(t.descripcionGeneral || t.cliente).toUpperCase()}
+                  {t.totalUnidades > 0 ? ` (${t.totalUnidades.toLocaleString()} UDS)` : ''}
+                </div>
+                <div class="sub-line">
+                  CLIENTE: {t.cliente.toUpperCase()}
+                  {t.pedidoCliente ? ` · REF: ${t.pedidoCliente.toUpperCase()}` : ''}
+                </div>
+                {tipoEntregaFiltro !== 'taller' && (
+                  <div class="dir-line">
+                    DIR: {t.logistica.direccionEntrega ? t.logistica.direccionEntrega.toUpperCase() : 'PENDIENTE DE CONFIRMAR'}
+                  </div>
+                )}
+              </td>
+
+              <td>
+                <div class="bold">
+                  {t.logistica.tipoCaja === 'anonima' ? 'CAJA ANÓNIMA' : 'CAJA AERO'}
+                </div>
+                {t.logistica.albaranAnonimo && (
+                  <div class="tag-inline">ALB. ANÓNIMO</div>
+                )}
+              </td>
+
+              <td class="bold">
+                {formatearFechaES(t.fechaSalida)}
+                <div class="sub-line">{t.estado.toUpperCase()}</div>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    ) : (
+      <div class="empty-msg">
+        No hay partes {incluirTerminados ? '' : 'activos '}para «{tituloTipo}».
+      </div>
+    )}
+  </div>
+
+</body>
+</html>

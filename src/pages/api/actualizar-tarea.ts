@@ -117,6 +117,11 @@ export const POST: APIRoute = async ({ request, locals }) => {
     const usuarioLogueado = locals.user?.name || locals.user?.email || 'Sistema';
     let resumen = `Se actualizó el parte #${numParteStr}.`;
     if (estado) resumen += ` Estado: ${estado}.`;
+    if (prioridad) resumen += ` Prioridad: ${prioridad}.`;
+    if (tipoEntrega) {
+      const etqEntrega = tipoEntrega === 'reparto' ? 'Reparto propio' : tipoEntrega === 'envio' ? 'Envío mensajería' : 'Recogida taller';
+      resumen += ` Entrega: ${etqEntrega}.`;
+    }
     if (area) resumen += ` Área: ${area}.`;
     if (cliente) resumen += ` Cliente: ${cliente}.`;
 
@@ -132,7 +137,14 @@ export const POST: APIRoute = async ({ request, locals }) => {
 
     await db.batch(operaciones as [any, ...any[]]);
 
-    return new Response(JSON.stringify({ success: true, numParte: numParteStr }), { status: 200 });
+    return new Response(
+      JSON.stringify({
+        success: true,
+        numParte: numParteStr,
+        ...(camposActualizar.acabadosJson ? { acabadosJson: camposActualizar.acabadosJson } : {}),
+      }),
+      { status: 200 }
+    );
   } catch (error: any) {
     console.error('❌ Error al actualizar tarea en la base de datos:', error);
     return new Response(JSON.stringify({ error: 'No se pudo actualizar el parte de trabajo.' }), { status: 500 });

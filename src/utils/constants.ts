@@ -28,6 +28,35 @@ export const LISTA_ESTADOS = ["Por hacer", "Imprimiendo", "Manipulado", "Termina
  */
 export const LISTA_PRIORIDADES = ["Urgente", "Alta", "Normal", "Pausa"] as const;
 
+export const TIPOS_ENTREGA = [
+  { id: "taller", label: "Recogida en taller", corto: "Taller" },
+  { id: "reparto", label: "Reparto propio", corto: "Reparto" },
+  { id: "envio", label: "Envío mensajería", corto: "Mensajería" },
+] as const;
+
+export function obtenerLogisticaTarea(acabadosJson: string | null | undefined): {
+  tipoEntrega: "taller" | "reparto" | "envio";
+  direccionEntrega: string;
+  albaranAnonimo: boolean;
+  tipoCaja: "aero" | "anonima";
+} {
+  try {
+    const parsed = acabadosJson ? JSON.parse(acabadosJson) : {};
+    const log = parsed?._logistica || {};
+    const rawTipo = String(log.tipoEntrega || "taller").toLowerCase();
+    const tipoEntrega: "taller" | "reparto" | "envio" =
+      rawTipo === "reparto" ? "reparto" : rawTipo === "envio" ? "envio" : "taller";
+    return {
+      tipoEntrega,
+      direccionEntrega: String(log.direccionEntrega || ""),
+      albaranAnonimo: Boolean(log.albaranAnonimo),
+      tipoCaja: log.tipoCaja === "anonima" ? "anonima" : "aero",
+    };
+  } catch {
+    return { tipoEntrega: "taller", direccionEntrega: "", albaranAnonimo: false, tipoCaja: "aero" };
+  }
+}
+
 export const LISTA_AREAS = ["DIGITAL", "OFFSET", "PLOTTER", "MIMAKI", "OPX", "DTF", "DISEÑO", "SUBCONTRATA"];
 
 /**

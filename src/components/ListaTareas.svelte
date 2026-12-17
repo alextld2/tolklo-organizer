@@ -8,10 +8,12 @@
     LISTA_ESTADOS,
     LISTA_AREAS,
     ESTADOS_ESTILOS,
+    TIPOS_ENTREGA,
+    obtenerLogisticaTarea,
   } from "../utils/constants";
   import {
     Monitor, Layers, PenTool, Zap, Shirt, Palette,
-    AlertTriangle, FileText,
+    AlertTriangle, FileText, Store, Car, Truck, Printer,
   } from "lucide-svelte";
   import { Card, CardContent } from "./ui/card";
 
@@ -107,6 +109,70 @@
       toast.error("Error de conexión al cambiar prioridad");
     }
   }
+
+  async function actualizarEntregaRapida(numParte: number | string, nuevoTipo: string) {
+    const itemTarget = tareas.find((t) => String(t.numParte) === String(numParte));
+    if (!itemTarget) return;
+
+    const logPrev = obtenerLogisticaTarea(itemTarget.acabadosJson);
+    if (logPrev.tipoEntrega === nuevoTipo) return;
+
+    const acabadosPrevios = itemTarget.acabadosJson;
+    let nuevoAcabadosJson = acabadosPrevios;
+    try {
+      const parsed = acabadosPrevios ? JSON.parse(acabadosPrevios) : {};
+      parsed._logistica = { ...(parsed._logistica || {}), tipoEntrega: nuevoTipo };
+      nuevoAcabadosJson = JSON.stringify(parsed);
+    } catch {}
+
+    tareas = tareas.map((t) =>
+      String(t.numParte) === String(numParte) ? { ...t, acabadosJson: nuevoAcabadosJson } : t,
+    );
+
+    const etiqueta = TIPOS_ENTREGA.find((e) => e.id === nuevoTipo)?.label || nuevoTipo;
+
+    try {
+      const res = await fetch("/api/actualizar-tarea", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          id: itemTarget.numParte,
+          numParte: itemTarget.numParte,
+          workspaceId: workspace,
+          tipoEntrega: nuevoTipo,
+        }),
+      });
+      if (res.ok) {
+        const data = await res.json().catch(() => ({}));
+        if (data.acabadosJson) {
+          tareas = tareas.map((t) =>
+            String(t.numParte) === String(numParte) ? { ...t, acabadosJson: data.acabadosJson } : t,
+          );
+        }
+        toast.success(`Entrega de #${numParte} cambiada a "${etiqueta}"`);
+      } else {
+        tareas = tareas.map((t) =>
+          String(t.numParte) === String(numParte) ? { ...t, acabadosJson: acabadosPrevios } : t,
+        );
+        toast.error("No se pudo actualizar el tipo de entrega");
+      }
+    } catch {
+      tareas = tareas.map((t) =>
+        String(t.numParte) === String(numParte) ? { ...t, acabadosJson: acabadosPrevios } : t,
+      );
+      toast.error("Error de conexión al cambiar el tipo de entrega");
+    }
+  }
+
+  $: activosTaller = tareas.filter(
+    (t) => t.estado !== "Terminado" && obtenerLogisticaTarea(t.acabadosJson).tipoEntrega === "taller",
+  ).length;
+  $: activosReparto = tareas.filter(
+    (t) => t.estado !== "Terminado" && obtenerLogisticaTarea(t.acabadosJson).tipoEntrega === "reparto",
+  ).length;
+  $: activosEnvio = tareas.filter(
+    (t) => t.estado !== "Terminado" && obtenerLogisticaTarea(t.acabadosJson).tipoEntrega === "envio",
+  ).length;
 
   function abrirModalEditar(tarea: any) {
     tareaEnEdicion = { ...tarea };
@@ -293,6 +359,7 @@
     onEliminarTarea={abrirModalEliminar}
     onActualizarEstadoRapido={actualizarEstadoRapido}
     onActualizarPrioridadRapida={actualizarPrioridadRapida}
+    onActualizarEntregaRapida={actualizarEntregaRapida}
   />
 
   <!-- Fila de Tarjetas de Área y Resumen -->
@@ -347,24 +414,54 @@
       </Card>
     {/each}
 
+    <!-- Tarjeta negra reutilizada: Hojas Imprimibles de Entregas y Reparto -->
     <Card class="w-full border border-border bg-primary text-primary-foreground rounded-2xl shadow-none">
-      <CardContent class="p-3.5 flex flex-col justify-between h-full gap-2">
-        <span class="text-[9px] font-semibold opacity-70 uppercase tracking-wider block">
-          Resumen
-        </span>
-        <div class="space-y-1.5 text-[10px]">
-          <div class="flex items-center justify-between">
-            <span class="opacity-75">Listas</span>
-            <span class="font-semibold">{completadas.toString().padStart(2, "0")}</span>
-          </div>
-          <div class="flex items-center justify-between">
-            <span class="opacity-75">Pendientes</span>
-            <span class="font-semibold">{(totalTareasGlobal - completadas).toString().padStart(2, "0")}</span>
-          </div>
-          <div class="flex items-center justify-between border-t border-primary-foreground/15 pt-1">
-            <span class="opacity-75">Eficiencia</span>
-            <span class="font-semibold">{porcentajeEficiencia}%</span>
-          </div>
+      <CardContent class="p-3 flex flex-col justify-between h-full gap-1.5">
+        <div class="flex items-center justify-between">
+          <span class="text-[9px] font-bold opacity-80 uppercase tracking-wider flex items-center gap-1">
+            <Printer size={10} /> Entregas A4
+          </span>
+        </div>
+        <div class="flex flex-col gap-1">
+          <a
+            href="/w/{workspace}/entregas/print?tipo=taller"
+            target="_blank"
+            title="Imprimir listado de recogidas en taller / almacén"
+            class="w-full flex items-center justify-between px-2 py-1 rounded-lg bg-primary-foreground/10 hover:bg-primary-foreground/20 text-primary-foreground text-[10px] font-semibold transition-colors no-underline"
+          >
+            <span class="inline-flex items-center gap-1.5 truncate">
+              <Store size={11} class="flex-shrink-0" /> Taller
+            </span>
+            <span class="font-mono text-[10px] font-bold px-1.5 rounded bg-primary-foreground/15">
+              {activosTaller}
+            </span>
+          </a>
+          <a
+            href="/w/{workspace}/entregas/print?tipo=reparto"
+            target="_blank"
+            title="Imprimir hoja de ruta para el repartidor interno"
+            class="w-full flex items-center justify-between px-2 py-1 rounded-lg bg-primary-foreground/10 hover:bg-primary-foreground/20 text-primary-foreground text-[10px] font-semibold transition-colors no-underline"
+          >
+            <span class="inline-flex items-center gap-1.5 truncate">
+              <Car size={11} class="flex-shrink-0" /> Reparto
+            </span>
+            <span class="font-mono text-[10px] font-bold px-1.5 rounded bg-primary-foreground/15">
+              {activosReparto}
+            </span>
+          </a>
+          <a
+            href="/w/{workspace}/entregas/print?tipo=envio"
+            target="_blank"
+            title="Imprimir listado de expediciones para mensajería (DHL, Correos...)"
+            class="w-full flex items-center justify-between px-2 py-1 rounded-lg bg-primary-foreground/10 hover:bg-primary-foreground/20 text-primary-foreground text-[10px] font-semibold transition-colors no-underline"
+          >
+            <span class="inline-flex items-center gap-1.5 truncate">
+              <Truck size={11} class="flex-shrink-0" /> Mensajería
+            </span>
+            <span class="font-mono text-[10px] font-bold px-1.5 rounded bg-primary-foreground/15">
+              {activosEnvio}
+            </span>
+          </a>
         </div>
       </CardContent>
     </Card>

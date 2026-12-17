@@ -92,6 +92,21 @@ export const POST: APIRoute = async ({ request, locals }) => {
           ? `${colorInterior} (${tipoTintaInterior})`
           : colorInterior || null;
 
+    // Extraer especificaciones técnicas por línea (modo compuesto) si existen
+    const especificacionesLineas = Array.isArray(desgloses)
+      ? desgloses
+          .filter((item: any) => item && ((item.descripcionProducto && String(item.descripcionProducto).trim() !== '') || Number(item.cantidad) > 0))
+          .map((item: any, idx: number) => {
+            const papel = item.papel ? String(item.papel).trim() : '';
+            const laminado = item.laminado ? String(item.laminado).trim() : '';
+            const acabadosLinea = Array.isArray(item.acabadosLinea) ? item.acabadosLinea.filter(Boolean) : [];
+            const notaTecnica = item.notaTecnica ? String(item.notaTecnica).trim() : '';
+            if (!papel && !laminado && acabadosLinea.length === 0 && !notaTecnica) return null;
+            return { idx, papel, laminado, acabadosLinea, notaTecnica };
+          })
+          .filter(Boolean)
+      : [];
+
     // Preservar logística, producción y fecha real de entrada dentro de acabadosJson (cero migración de esquema)
     const acabadosConMeta = {
       ...(acabados && typeof acabados === 'object' ? acabados : {}),
@@ -112,6 +127,7 @@ export const POST: APIRoute = async ({ request, locals }) => {
         talonariosTipo: talonariosTipo ? String(talonariosTipo).trim() : '',
         barnizSobreimpresion: barnizSobreimpresion && barnizSobreimpresion !== 'No' ? String(barnizSobreimpresion).trim() : '',
         laminadoEspecial: laminadoEspecial ? String(laminadoEspecial).trim() : '',
+        especificacionesLineas,
       }
     };
 

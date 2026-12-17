@@ -39,6 +39,8 @@
     Tag,
     Handshake,
     ChevronDown,
+    Copy,
+    Car,
   } from "lucide-svelte";
   import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "./ui/card";
   import { Button } from "./ui/button";
@@ -193,24 +195,231 @@
   let numPaginas = "";
   let observacionesTaller = "";
 
-  let desgloses: Array<{
+  interface LineaDesglose {
     descripcionProducto: string;
     cantidad: number | null;
     medida?: string;
     tintas?: string;
     subcontratado?: boolean;
-  }> = [{ descripcionProducto: "", cantidad: null, medida: "", tintas: "", subcontratado: false }];
+    // Ficha técnica integrada en la línea
+    papel?: string;
+    tienePortada?: boolean;
+    papelPortada?: string;
+    colorPortada?: string;
+    laminadoTipo?: string; // "Sin laminado" | "1 cara" | "2 caras" | "2 caras diferentes"
+    laminadoAcabado1?: string; // "Brillo" | "Mate" | "Soft Touch" | "Sandy" | "Anti Arañazos" | ""
+    laminadoAcabado2?: string;
+    laminadoEspecial?: string;
+    barnizUV?: string; // "No" | "1 cara" | "2 caras"
+    barnizSobre?: string; // "No" | "1 cara" | "2 caras"
+    estamping?: string; // "No" | "1 cara" | "2 caras"
+    acabadosLinea?: string[]; // Mecanizado
+    encuadernacionLinea?: string[]; // Rústica, Cosida, Fresada, Cola PUR, Contracolado, Solapa, Faja
+    espiralColor?: string;
+    wireOColor?: string;
+    grapadoTipo?: string; // "No" | "Normal" | "Omega"
+    talonariosTipo?: string; // "No" | "Grapado" | "Pegado"
+    notaTecnica?: string;
+    mostrarFicha?: boolean;
+    mostrarEncuadernacion?: boolean;
+  }
+
+  const mecanizadoOpciones = [
+    "Hendido",
+    "Plegado",
+    "Troquelado",
+    "Perforado",
+    "Goma",
+    "Pegado",
+    "Agujero",
+    "Numerado",
+  ];
+
+  const encuadernacionOpciones = [
+    "Rústica",
+    "Cosida",
+    "Fresada",
+    "Cola PUR",
+    "Contracolado",
+    "Solapa",
+    "Faja",
+  ];
+
+  const laminadoAcabadosOpciones = [
+    "Brillo",
+    "Mate",
+    "Soft Touch",
+    "Sandy",
+    "Anti Arañazos",
+  ];
+
+  const soportesRapidosLinea = [
+    "MATE DE 300 GRS",
+    "MATE DE 350 GRS",
+    "FOLDING DE 295 GRS",
+    "OFFSET 90 GRS",
+    "ESTUCADO 135 GRS",
+    "SOBRE VERJURADO",
+    "EN ROLLO EN MATE",
+    "EN ROLLO EN BRILLO",
+    "VINILO ADHESIVO",
+    "PROVEEDOR ROLY",
+  ];
+
+  function crearLineaVacia(): LineaDesglose {
+    return {
+      descripcionProducto: "",
+      cantidad: null,
+      medida: "",
+      tintas: "",
+      subcontratado: false,
+      papel: "",
+      tienePortada: false,
+      papelPortada: "",
+      colorPortada: "",
+      laminadoTipo: "Sin laminado",
+      laminadoAcabado1: "",
+      laminadoAcabado2: "",
+      laminadoEspecial: "",
+      barnizUV: "No",
+      barnizSobre: "No",
+      estamping: "No",
+      acabadosLinea: [],
+      encuadernacionLinea: [],
+      espiralColor: "",
+      wireOColor: "",
+      grapadoTipo: "No",
+      talonariosTipo: "No",
+      notaTecnica: "",
+      mostrarFicha: false,
+      mostrarEncuadernacion: false,
+    };
+  }
+
+  let desgloses: LineaDesglose[] = [crearLineaVacia()];
+
+  function tieneFichaLinea(item: LineaDesglose): boolean {
+    return Boolean(
+      (item.papel && item.papel.trim()) ||
+      (item.tienePortada && (item.papelPortada?.trim() || item.colorPortada?.trim())) ||
+      (item.laminadoTipo && item.laminadoTipo !== "Sin laminado") ||
+      (item.barnizUV && item.barnizUV !== "No") ||
+      (item.barnizSobre && item.barnizSobre !== "No") ||
+      (item.estamping && item.estamping !== "No") ||
+      (Array.isArray(item.acabadosLinea) && item.acabadosLinea.length > 0) ||
+      (Array.isArray(item.encuadernacionLinea) && item.encuadernacionLinea.length > 0) ||
+      (item.espiralColor && item.espiralColor.trim()) ||
+      (item.wireOColor && item.wireOColor.trim()) ||
+      (item.grapadoTipo && item.grapadoTipo !== "No") ||
+      (item.talonariosTipo && item.talonariosTipo !== "No") ||
+      (item.notaTecnica && item.notaTecnica.trim())
+    );
+  }
+
+  function formatearLaminadoLinea(item: LineaDesglose): string {
+    if (!item.laminadoTipo || item.laminadoTipo === "Sin laminado") return "";
+    const detalles: string[] = [item.laminadoTipo];
+    if (item.laminadoTipo === "2 caras diferentes") {
+      const c1 = item.laminadoAcabado1 || "—";
+      const c2 = item.laminadoAcabado2 || "—";
+      detalles.push(`(${c1} / ${c2})`);
+    } else if (item.laminadoAcabado1) {
+      detalles.push(item.laminadoAcabado1);
+    }
+    if (item.laminadoEspecial?.trim()) {
+      detalles.push(`(${item.laminadoEspecial.trim()})`);
+    }
+    return detalles.join(" ");
+  }
+
+  function badgesFichaLinea(item: LineaDesglose): string[] {
+    const badges: string[] = [];
+    if (item.papel?.trim()) badges.push(item.papel.trim());
+    if (item.tienePortada && item.papelPortada?.trim()) {
+      badges.push(`Portada: ${item.papelPortada.trim()}${item.colorPortada ? ` (${item.colorPortada})` : ""}`);
+    }
+    const lam = formatearLaminadoLinea(item);
+    if (lam) badges.push(`Lam. ${lam}`);
+    if (item.barnizUV && item.barnizUV !== "No") badges.push(`Barniz UV ${item.barnizUV}`);
+    if (item.barnizSobre && item.barnizSobre !== "No") badges.push(`B. Sobreimpr. ${item.barnizSobre}`);
+    if (item.estamping && item.estamping !== "No") badges.push(`Estamping ${item.estamping}`);
+    if (Array.isArray(item.acabadosLinea) && item.acabadosLinea.length > 0) {
+      badges.push(item.acabadosLinea.join(", "));
+    }
+    const encs: string[] = [...(item.encuadernacionLinea || [])];
+    if (item.espiralColor?.trim()) encs.push(`Espiral ${item.espiralColor.trim()}`);
+    if (item.wireOColor?.trim()) encs.push(`Wire-O ${item.wireOColor.trim()}`);
+    if (item.grapadoTipo && item.grapadoTipo !== "No") encs.push(`Grapado ${item.grapadoTipo}`);
+    if (item.talonariosTipo && item.talonariosTipo !== "No") encs.push(`Talonario ${item.talonariosTipo}`);
+    if (encs.length > 0) badges.push(encs.join(", "));
+    if (item.notaTecnica?.trim()) badges.push(item.notaTecnica.trim());
+    return badges;
+  }
+
+  function toggleFichaLinea(idx: number) {
+    desgloses = desgloses.map((d, i) =>
+      i === idx ? { ...d, mostrarFicha: !d.mostrarFicha } : d
+    );
+  }
+
+  function toggleEncuadernacionPanelLinea(idx: number) {
+    desgloses = desgloses.map((d, i) =>
+      i === idx ? { ...d, mostrarEncuadernacion: !d.mostrarEncuadernacion } : d
+    );
+  }
+
+  function toggleAcabadoLinea(idx: number, acabado: string) {
+    desgloses = desgloses.map((d, i) => {
+      if (i !== idx) return d;
+      const actuales = Array.isArray(d.acabadosLinea) ? d.acabadosLinea : [];
+      const existe = actuales.includes(acabado);
+      return {
+        ...d,
+        acabadosLinea: existe
+          ? actuales.filter((a) => a !== acabado)
+          : [...actuales, acabado],
+      };
+    });
+  }
+
+  function toggleEncuadernacionLinea(idx: number, enc: string) {
+    desgloses = desgloses.map((d, i) => {
+      if (i !== idx) return d;
+      const actuales = Array.isArray(d.encuadernacionLinea) ? d.encuadernacionLinea : [];
+      const existe = actuales.includes(enc);
+      return {
+        ...d,
+        encuadernacionLinea: existe
+          ? actuales.filter((e) => e !== enc)
+          : [...actuales, enc],
+      };
+    });
+  }
+
+  function duplicarFilaDesglose(idx: number) {
+    const origen = desgloses[idx];
+    if (!origen) return;
+    const copia: LineaDesglose = {
+      ...origen,
+      acabadosLinea: [...(origen.acabadosLinea || [])],
+      encuadernacionLinea: [...(origen.encuadernacionLinea || [])],
+      mostrarFicha: false,
+    };
+    desgloses = [
+      ...desgloses.slice(0, idx + 1),
+      copia,
+      ...desgloses.slice(idx + 1),
+    ];
+  }
 
   $: totalUnidadesDesglose = desgloses.reduce(
     (acc, item) => acc + (Number(item.cantidad) || 0),
     0
   );
+  $: lineasConFichaCount = desgloses.filter(tieneFichaLinea).length;
 
   function agregarFilaDesglose() {
-    desgloses = [
-      ...desgloses,
-      { descripcionProducto: "", cantidad: null, medida: "", tintas: "", subcontratado: false },
-    ];
+    desgloses = [...desgloses, crearLineaVacia()];
   }
   function eliminarFilaDesglose(index: number) {
     if (desgloses.length > 1)
@@ -245,10 +454,17 @@
         areasSeleccionadas = ["DIGITAL"];
         if (!descripcionGeneral) descripcionGeneral = "TARJETA DE VISITA";
         tamanoF = "85x55";
-        papelInterior = "MATE DE 350 GRS";
-        colorInterior = "4+4";
-        laminadoTipo = "2 caras";
-        tipoLaminadoCara1 = { ...tipoLaminadoCara1, mate: true };
+        desgloses = desgloses.map((d, i) =>
+          i === 0
+            ? {
+                ...d,
+                tintas: d.tintas || "4+4",
+                papel: "MATE DE 350 GRS",
+                laminadoTipo: "2 caras",
+                laminadoAcabado1: "Mate",
+              }
+            : d
+        );
       },
     },
     {
@@ -257,10 +473,17 @@
       aplicar: () => {
         areasSeleccionadas = ["DIGITAL"];
         if (!descripcionGeneral) descripcionGeneral = "CAJA FOLDING";
-        papelInterior = "FOLDING DE 295 GRS";
-        colorInterior = "4+0";
-        acabados = { ...acabados, troquelado: true, pegado: true };
-        laminadoTipo = "1 cara";
+        desgloses = desgloses.map((d, i) =>
+          i === 0
+            ? {
+                ...d,
+                tintas: d.tintas || "4+0",
+                papel: "FOLDING DE 295 GRS",
+                laminadoTipo: "1 cara",
+                acabadosLinea: ["Troquelado", "Pegado"],
+              }
+            : d
+        );
       },
     },
     {
@@ -270,8 +493,15 @@
         areasSeleccionadas = ["SUBCONTRATA"];
         empresaSubcontrata = "Gráficas 314";
         if (!descripcionGeneral) descripcionGeneral = "ETIQUETAS EN ROLLO";
-        papelInterior = "EN ROLLO EN MATE";
-        colorInterior = "4+0";
+        desgloses = desgloses.map((d, i) =>
+          i === 0
+            ? {
+                ...d,
+                tintas: d.tintas || "4+0",
+                papel: "EN ROLLO EN MATE",
+              }
+            : d
+        );
       },
     },
     {
@@ -280,12 +510,10 @@
       aplicar: () => {
         areasSeleccionadas = ["DIGITAL"];
         if (!descripcionGeneral) descripcionGeneral = "MINUTA / PAPELERÍA EVENTO";
-        papelInterior = "MATE DE 300 GRS";
-        colorInterior = "VER PARTE SUPERIOR";
         if (desgloses.length === 1 && !desgloses[0].descripcionProducto) {
           desgloses = [
-            { descripcionProducto: "BANQUETE", cantidad: null, medida: "120x220", tintas: "4+0", subcontratado: false },
-            { descripcionProducto: "MESEROS", cantidad: null, medida: "150x150", tintas: "4+4", subcontratado: false },
+            { ...crearLineaVacia(), descripcionProducto: "BANQUETE", medida: "120x220", tintas: "4+0", papel: "MATE DE 300 GRS" },
+            { ...crearLineaVacia(), descripcionProducto: "MESEROS", medida: "150x150", tintas: "4+4", papel: "MATE DE 300 GRS" },
           ];
         }
       },
@@ -296,8 +524,11 @@
       aplicar: () => {
         areasSeleccionadas = ["DTF"];
         if (!descripcionGeneral) descripcionGeneral = "DTF Y ESTAMPACIÓN TEXTIL";
-        papelInterior = "PROVEEDOR ROLY";
-        colorInterior = "VER INTERIOR";
+        desgloses = desgloses.map((d, i) =>
+          i === 0
+            ? { ...d, papel: "PROVEEDOR ROLY", tintas: d.tintas || "VER INTERIOR" }
+            : d
+        );
         if (!observacionesTaller.toLowerCase().includes("ver visual")) {
           observacionesTaller = observacionesTaller
             ? `${observacionesTaller} · Ver visual en el interior`
@@ -504,10 +735,8 @@
         tipoNotificacion = "error";
         return;
       }
-    }
-    if (pasoActual < 3) {
       mensajeNotificacion = "";
-      pasoActual += 1;
+      pasoActual = 2;
     }
   }
 
@@ -565,7 +794,7 @@
     if (borradorExistente.tipoLaminadoCara1) tipoLaminadoCara1 = borradorExistente.tipoLaminadoCara1;
     if (borradorExistente.tipoLaminadoCara2) tipoLaminadoCara2 = borradorExistente.tipoLaminadoCara2;
     if (borradorExistente.pasoActual && borradorExistente.pasoActual > 1) {
-      pasoActual = borradorExistente.pasoActual;
+      pasoActual = Math.min(2, borradorExistente.pasoActual);
     }
     mensajeNotificacion = "¡Borrador recuperado con éxito! Puedes continuar donde lo dejaste.";
     tipoNotificacion = "success";
@@ -664,14 +893,158 @@
         .map((d) => {
           const concepto = (d.descripcionProducto || "").trim();
           const cant = d.cantidad !== null && d.cantidad !== undefined ? Number(d.cantidad) : 0;
-          if (!concepto && cant > 0 && desgloses.length === 1 && descripcionGeneral.trim()) {
-            return { ...d, descripcionProducto: descripcionGeneral.trim(), cantidad: cant };
+          const laminadoResumen = formatearLaminadoLinea(d);
+          const extrasEnc: string[] = [...(d.encuadernacionLinea || [])];
+          if (d.espiralColor?.trim()) extrasEnc.push(`Espiral ${d.espiralColor.trim()}`);
+          if (d.wireOColor?.trim()) extrasEnc.push(`Wire-O ${d.wireOColor.trim()}`);
+          if (d.grapadoTipo && d.grapadoTipo !== "No") extrasEnc.push(`Grapado ${d.grapadoTipo}`);
+          if (d.talonariosTipo && d.talonariosTipo !== "No") extrasEnc.push(`Talonario ${d.talonariosTipo}`);
+          const extrasSup: string[] = [];
+          if (d.barnizUV && d.barnizUV !== "No") extrasSup.push(`Barniz UV ${d.barnizUV}`);
+          if (d.barnizSobre && d.barnizSobre !== "No") extrasSup.push(`B. Sobreimpr. ${d.barnizSobre}`);
+          if (d.estamping && d.estamping !== "No") extrasSup.push(`Estamping ${d.estamping}`);
+          if (d.tienePortada && (d.papelPortada?.trim() || d.colorPortada?.trim())) {
+            extrasSup.push(`Portada: ${[d.papelPortada?.trim(), d.colorPortada?.trim()].filter(Boolean).join(" ")}`);
           }
-          return { ...d, descripcionProducto: concepto, cantidad: cant };
+          const notaCompleta = [...extrasSup, ...extrasEnc, d.notaTecnica?.trim() || ""].filter(Boolean).join(" · ");
+
+          const baseItem = {
+            ...d,
+            descripcionProducto: !concepto && cant > 0 && desgloses.length === 1 && descripcionGeneral.trim()
+              ? descripcionGeneral.trim()
+              : concepto,
+            cantidad: cant,
+            laminado: laminadoResumen,
+            notaTecnica: notaCompleta,
+          };
+          return baseItem;
         })
         .filter((d) => d.descripcionProducto !== "" || d.cantidad > 0);
 
-      // 1. Enviamos el objeto completo incluyendo la Ficha Técnica del Paso 3
+      // Si es 1 sola línea (trabajo simple), volcamos su ficha técnica a los campos generales del parte
+      const esParteSimple = desglosesPreparados.length <= 1;
+      const lineaUnica = esParteSimple ? (desglosesPreparados[0] || desgloses[0]) : null;
+
+      const mapAcabadoKey = (label: string): string => {
+        const m: Record<string, string> = {
+          Hendido: "hendido",
+          Plegado: "plegado",
+          Troquelado: "troquelado",
+          Perforado: "perforado",
+          Goma: "goma",
+          Pegado: "pegado",
+          Agujero: "agujero",
+          Numerado: "enumerado",
+        };
+        return m[label] || "";
+      };
+
+      const mapEncKey = (label: string): string => {
+        const m: Record<string, string> = {
+          "Rústica": "rustica",
+          Cosida: "cosida",
+          Fresada: "fresada",
+          "Cola PUR": "colapur",
+          Contracolado: "contracolado",
+          Solapa: "solapa",
+          Faja: "faja",
+        };
+        return m[label] || "";
+      };
+
+      const mapLamKey = (label: string | undefined): Record<string, boolean> => {
+        const base: Record<string, boolean> = {
+          brillo: false,
+          mate: false,
+          softTouch: false,
+          sandy: false,
+          antiAranazos: false,
+        };
+        if (!label) return base;
+        const m: Record<string, string> = {
+          Brillo: "brillo",
+          Mate: "mate",
+          "Soft Touch": "softTouch",
+          Sandy: "sandy",
+          "Anti Arañazos": "antiAranazos",
+        };
+        const k = m[label];
+        if (k) base[k] = true;
+        return base;
+      };
+
+      const acabadosFinal: Record<string, boolean> = {
+        hendido: false,
+        plegado: false,
+        troquelado: false,
+        perforado: false,
+        goma: false,
+        pegado: false,
+        agujero: false,
+        enumerado: false,
+      };
+      const encuadernacionFinal: Record<string, boolean> = {
+        rustica: false,
+        cosida: false,
+        contracolado: false,
+        fresada: false,
+        colapur: false,
+        solapa: false,
+        faja: false,
+      };
+
+      if (esParteSimple && lineaUnica) {
+        for (const a of lineaUnica.acabadosLinea || []) {
+          const k = mapAcabadoKey(a);
+          if (k) acabadosFinal[k] = true;
+        }
+        for (const e of lineaUnica.encuadernacionLinea || []) {
+          const k = mapEncKey(e);
+          if (k) encuadernacionFinal[k] = true;
+        }
+      }
+
+      const laminadoTipoFinal = esParteSimple && lineaUnica ? (lineaUnica.laminadoTipo || "Sin laminado") : "Sin laminado";
+      const lamCara1Final = esParteSimple && lineaUnica && laminadoTipoFinal !== "Sin laminado"
+        ? mapLamKey(lineaUnica.laminadoAcabado1)
+        : {};
+      const lamCara2Final = esParteSimple && lineaUnica && laminadoTipoFinal === "2 caras diferentes"
+        ? mapLamKey(lineaUnica.laminadoAcabado2)
+        : laminadoTipoFinal === "2 caras"
+          ? lamCara1Final
+          : {};
+
+      const papelesUnicos = [...new Set(desglosesPreparados.map((d) => (d.papel || "").trim()).filter(Boolean))];
+      const tintasUnicas = [...new Set(desglosesPreparados.map((d) => (d.tintas || "").trim()).filter(Boolean))];
+
+      const papelInteriorFinal = esParteSimple
+        ? (lineaUnica?.papel?.trim() || "")
+        : papelesUnicos.length === 1
+          ? papelesUnicos[0]
+          : papelesUnicos.length > 1
+            ? "VER DESGLOSE POR LÍNEA"
+            : "";
+
+      const colorInteriorFinal = esParteSimple
+        ? (lineaUnica?.tintas?.trim() || "")
+        : tintasUnicas.length === 1
+          ? tintasUnicas[0]
+          : tintasUnicas.length > 1
+            ? "VER DESGLOSE POR LÍNEA"
+            : "";
+
+      // En parte simple, no hace falta duplicar las especificaciones por línea en A3 porque ya van en el bloque técnico inferior
+      const desglosesParaGuardar = esParteSimple
+        ? desglosesPreparados.map((d) => ({
+            descripcionProducto: d.descripcionProducto,
+            cantidad: d.cantidad,
+            medida: d.medida,
+            tintas: d.tintas,
+            subcontratado: d.subcontratado,
+          }))
+        : desglosesPreparados;
+
+      // 1. Enviamos el objeto completo al servidor
       const response = await fetch(`/api/tarea/create`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -696,28 +1069,28 @@
           tipoCaja,
           area,
           subcontrata: tieneSubcontrata && empresaSubcontrata.trim() ? empresaSubcontrata.trim() : null,
-          desgloses: desglosesPreparados,
-          papelPortada: tienePortadaDistinta ? papelPortada : "",
-          colorPortada: tienePortadaDistinta ? colorPortada : "",
-          tipoTintaPortada: tienePortadaDistinta ? tipoTintaPortada : "estandar",
-          listaPantonesPortada: tienePortadaDistinta ? listaPantonesPortada : [],
-          papelInterior,
-          colorInterior: colorInterior || (tieneTintasPorLinea ? "VER PARTE SUPERIOR" : ""),
-          tipoTintaInterior,
-          listaPantonesInterior,
-          espiralColor,
-          wireOColor,
-          grapadoTipo: grapadoTipo === "No" ? "" : grapadoTipo,
-          talonariosTipo: talonariosTipo === "No" ? "" : talonariosTipo,
-          barnizUVTipo,
-          barnizSobreimpresion,
-          estampingTipo,
-          laminadoTipo,
-          laminadoEspecial,
-          encuadernacion,
-          acabados,
-          tipoLaminadoCara1: laminadoTipo === "Sin laminado" ? {} : tipoLaminadoCara1,
-          tipoLaminadoCara2: laminadoTipo === "Sin laminado" || laminadoTipo === "1 cara" ? {} : tipoLaminadoCara2,
+          desgloses: desglosesParaGuardar,
+          papelPortada: esParteSimple && lineaUnica?.tienePortada ? (lineaUnica.papelPortada || "") : "",
+          colorPortada: esParteSimple && lineaUnica?.tienePortada ? (lineaUnica.colorPortada || "") : "",
+          tipoTintaPortada: "estandar",
+          listaPantonesPortada: [],
+          papelInterior: papelInteriorFinal,
+          colorInterior: colorInteriorFinal,
+          tipoTintaInterior: "estandar",
+          listaPantonesInterior: [],
+          espiralColor: esParteSimple ? (lineaUnica?.espiralColor || "") : "",
+          wireOColor: esParteSimple ? (lineaUnica?.wireOColor || "") : "",
+          grapadoTipo: esParteSimple && lineaUnica?.grapadoTipo && lineaUnica.grapadoTipo !== "No" ? lineaUnica.grapadoTipo : "",
+          talonariosTipo: esParteSimple && lineaUnica?.talonariosTipo && lineaUnica.talonariosTipo !== "No" ? lineaUnica.talonariosTipo : "",
+          barnizUVTipo: esParteSimple ? (lineaUnica?.barnizUV || "No") : "No",
+          barnizSobreimpresion: esParteSimple ? (lineaUnica?.barnizSobre || "No") : "No",
+          estampingTipo: esParteSimple ? (lineaUnica?.estamping || "No") : "No",
+          laminadoTipo: laminadoTipoFinal,
+          laminadoEspecial: esParteSimple ? (lineaUnica?.laminadoEspecial || "") : "",
+          encuadernacion: encuadernacionFinal,
+          acabados: acabadosFinal,
+          tipoLaminadoCara1: lamCara1Final,
+          tipoLaminadoCara2: lamCara2Final,
         }),
       });
 
@@ -775,7 +1148,7 @@
       area = "DIGITAL";
       areasSeleccionadas = ["DIGITAL"];
       empresaSubcontrata = "";
-      desgloses = [{ descripcionProducto: "", cantidad: null, medida: "", tintas: "", subcontratado: false }];
+      desgloses = [crearLineaVacia()];
       tienePortadaDistinta = false;
       mostrarEncuadernacion = false;
       papelPortada = "";
@@ -921,10 +1294,10 @@
     </div>
   {/if}
 
-  <!-- 🧭 STEPPER INDICATOR (ESTILO SHADCN / ZINC) -->
+  <!-- 🧭 STEPPER INDICATOR (2 PASOS LIMPIOS) -->
   <div class="bg-card border border-border/80 rounded-2xl p-4 sm:p-5 shadow-2xs">
-    <div class="flex items-center justify-between max-w-3xl mx-auto relative">
-      
+    <div class="flex items-center justify-between max-w-xl mx-auto relative">
+
       <!-- Paso 1 -->
       <button
         type="button"
@@ -934,9 +1307,7 @@
         <div
           class="w-10 h-10 rounded-xl flex items-center justify-center font-semibold text-xs transition-all duration-200 shadow-2xs {pasoActual === 1
             ? 'bg-primary text-primary-foreground ring-4 ring-primary/10'
-            : pasoActual > 1
-              ? 'bg-primary/15 text-primary border border-primary/30'
-              : 'bg-muted text-muted-foreground border border-border'}"
+            : 'bg-primary/15 text-primary border border-primary/30'}"
         >
           {#if pasoActual > 1}
             <Check class="w-4 h-4" />
@@ -944,14 +1315,14 @@
             <FileText class="w-4 h-4" />
           {/if}
         </div>
-        <div class="hidden sm:flex flex-col">
+        <div class="flex flex-col">
           <span class="text-[10px] uppercase font-semibold tracking-wider {pasoActual === 1 ? 'text-primary font-bold' : 'text-muted-foreground'}">Paso 1</span>
-          <span class="text-xs font-semibold {pasoActual === 1 ? 'text-foreground' : 'text-muted-foreground'}">Administrativo</span>
+          <span class="text-xs font-semibold {pasoActual === 1 ? 'text-foreground' : 'text-muted-foreground'}">Cliente y Entrega</span>
         </div>
       </button>
 
       <!-- Línea conectora 1 -> 2 -->
-      <div class="flex-1 h-0.5 mx-3 sm:mx-6 rounded-full transition-all duration-300 {pasoActual > 1 ? 'bg-primary/40' : 'bg-border'}"></div>
+      <div class="flex-1 h-0.5 mx-4 sm:mx-8 rounded-full transition-all duration-300 {pasoActual > 1 ? 'bg-primary/50' : 'bg-border'}"></div>
 
       <!-- Paso 2 -->
       <button
@@ -962,41 +1333,13 @@
         <div
           class="w-10 h-10 rounded-xl flex items-center justify-center font-semibold text-xs transition-all duration-200 shadow-2xs {pasoActual === 2
             ? 'bg-primary text-primary-foreground ring-4 ring-primary/10'
-            : pasoActual > 2
-              ? 'bg-primary/15 text-primary border border-primary/30'
-              : 'bg-muted text-muted-foreground border border-border'}"
-        >
-          {#if pasoActual > 2}
-            <Check class="w-4 h-4" />
-          {:else}
-            <Layers class="w-4 h-4" />
-          {/if}
-        </div>
-        <div class="hidden sm:flex flex-col">
-          <span class="text-[10px] uppercase font-semibold tracking-wider {pasoActual === 2 ? 'text-primary font-bold' : 'text-muted-foreground'}">Paso 2</span>
-          <span class="text-xs font-semibold {pasoActual === 2 ? 'text-foreground' : 'text-muted-foreground'}">Producción</span>
-        </div>
-      </button>
-
-      <!-- Línea conectora 2 -> 3 -->
-      <div class="flex-1 h-0.5 mx-3 sm:mx-6 rounded-full transition-all duration-300 {pasoActual > 2 ? 'bg-primary/40' : 'bg-border'}"></div>
-
-      <!-- Paso 3 -->
-      <button
-        type="button"
-        onclick={() => { if (cliente.trim() && fechaSalida) pasoActual = 3; }}
-        class="flex items-center gap-3 group text-left cursor-pointer transition-all bg-transparent border-none p-0"
-      >
-        <div
-          class="w-10 h-10 rounded-xl flex items-center justify-center font-semibold text-xs transition-all duration-200 shadow-2xs {pasoActual === 3
-            ? 'bg-primary text-primary-foreground ring-4 ring-primary/10'
             : 'bg-muted text-muted-foreground border border-border'}"
         >
-          <Settings2 class="w-4 h-4" />
+          <Layers class="w-4 h-4" />
         </div>
-        <div class="hidden sm:flex flex-col">
-          <span class="text-[10px] uppercase font-semibold tracking-wider {pasoActual === 3 ? 'text-primary font-bold' : 'text-muted-foreground'}">Paso 3</span>
-          <span class="text-xs font-semibold {pasoActual === 3 ? 'text-foreground' : 'text-muted-foreground'}">Ficha Técnica</span>
+        <div class="flex flex-col">
+          <span class="text-[10px] uppercase font-semibold tracking-wider {pasoActual === 2 ? 'text-primary font-bold' : 'text-muted-foreground'}">Paso 2</span>
+          <span class="text-xs font-semibold {pasoActual === 2 ? 'text-foreground' : 'text-muted-foreground'}">Producción y Ficha Técnica</span>
         </div>
       </button>
 
@@ -1252,8 +1595,8 @@
         </CardHeader>
         <CardContent class="space-y-4">
           
-          <!-- Segmented Control de Entrega (Unificado Taller y Almacén) -->
-          <div class="grid grid-cols-2 gap-2">
+          <!-- Segmented Control de Entrega (Taller / Reparto Propio / Mensajería) -->
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
             <button
               type="button"
               onclick={() => (tipoEntrega = "taller")}
@@ -1266,18 +1609,28 @@
             </button>
             <button
               type="button"
+              onclick={() => (tipoEntrega = "reparto")}
+              class="flex items-center justify-center gap-2 h-10 px-3 rounded-xl border text-xs font-semibold transition-all cursor-pointer {tipoEntrega === 'reparto'
+                ? 'bg-primary text-primary-foreground border-primary shadow-xs'
+                : 'bg-background text-muted-foreground border-input hover:text-foreground hover:bg-accent'}"
+            >
+              <Car class="w-3.5 h-3.5" />
+              <span>Reparto Propio</span>
+            </button>
+            <button
+              type="button"
               onclick={() => (tipoEntrega = "envio")}
               class="flex items-center justify-center gap-2 h-10 px-3 rounded-xl border text-xs font-semibold transition-all cursor-pointer {tipoEntrega === 'envio'
                 ? 'bg-primary text-primary-foreground border-primary shadow-xs'
                 : 'bg-background text-muted-foreground border-input hover:text-foreground hover:bg-accent'}"
             >
               <Truck class="w-3.5 h-3.5" />
-              <span>Se Envía Fuera</span>
+              <span>Envío Mensajería</span>
             </button>
           </div>
 
-          <!-- Si es Envío Fuera -->
-          {#if tipoEntrega === "envio"}
+          <!-- Si es Reparto Propio o Envío Mensajería -->
+          {#if tipoEntrega === "reparto" || tipoEntrega === "envio"}
             <div class="space-y-3 pt-2" transition:slide={{ duration: 150 }}>
               
               {#if cargandoDirecciones}
@@ -1558,92 +1911,457 @@
             </div>
 
             <!-- Encabezados de la Tabla -->
-            <div class="hidden sm:flex items-center gap-2 px-2.5 text-[10px] font-semibold text-muted-foreground uppercase tracking-wider">
+            <div class="hidden sm:flex items-center gap-2 px-3 text-[10px] font-semibold text-muted-foreground uppercase tracking-wider">
               <span class="w-6 flex-shrink-0 text-center">#</span>
-              <span class="flex-1">Concepto / Variante</span>
+              <span class="flex-1">Concepto / Producto</span>
               <span class="w-24 text-center flex-shrink-0">Cantidad</span>
-              <span class="w-28 text-center flex-shrink-0">Medida (opc.)</span>
-              <span class="w-20 text-center flex-shrink-0">Tintas</span>
+              <span class="w-24 text-center flex-shrink-0">Medida</span>
+              <span class="w-16 text-center flex-shrink-0">Tintas</span>
               {#if tieneSubcontrata}
-                <span class="w-16 text-center text-amber-600 dark:text-amber-400 font-bold flex-shrink-0">
-                  TS
-                </span>
+                <span class="w-9 text-center text-amber-600 dark:text-amber-400 font-bold flex-shrink-0">TS</span>
               {/if}
-              <span class="w-8 flex-shrink-0"></span>
+              <span class="w-28 text-center flex-shrink-0">Ficha Técnica</span>
+              <span class="w-16 flex-shrink-0"></span>
             </div>
 
-            <div class="space-y-2">
+            <div class="space-y-3">
               {#each desgloses as item, idx}
+                {@const tieneSpecs = tieneFichaLinea(item)}
+                {@const badges = badgesFichaLinea(item)}
                 <div
-                  class="flex flex-wrap sm:flex-nowrap items-center gap-2 bg-muted/40 p-2 rounded-xl border border-border/80 transition-all hover:border-border {item.subcontratado ? 'border-amber-500/40 bg-amber-500/5' : ''}"
+                  class="rounded-2xl border transition-all overflow-hidden shadow-2xs {item.subcontratado
+                    ? 'border-amber-500/40 bg-amber-500/5'
+                    : tieneSpecs || item.mostrarFicha
+                      ? 'border-primary/35 bg-card'
+                      : 'border-border/80 bg-muted/30 hover:border-border'}"
                   transition:slide={{ duration: 150 }}
                 >
-                  <div class="flex items-center justify-center w-6 h-6 rounded-lg bg-background text-[11px] font-semibold text-muted-foreground shadow-2xs flex-shrink-0">
-                    {idx + 1}
-                  </div>
-                  <input
-                    type="text"
-                    bind:value={item.descripcionProducto}
-                    onkeydown={(e) => handleDesgloseKeydown(e, idx)}
-                    placeholder={desgloses.length === 1
-                      ? "Opcional si es 1 solo producto (usa la descripción general)..."
-                      : "Ej: BANQUETE, MESEROS, MAGNESIO PERFORMANCE..."}
-                    class="flex-1 min-w-[160px] h-9 rounded-lg border border-input bg-background px-3 text-xs font-medium text-foreground shadow-2xs placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-                  />
-
-                  <!-- Cantidad -->
-                  <input
-                    type="number"
-                    bind:value={item.cantidad}
-                    onkeydown={(e) => handleDesgloseKeydown(e, idx)}
-                    placeholder="Cant."
-                    class="w-24 h-9 rounded-lg border border-input bg-background px-2.5 text-xs font-mono font-semibold text-center text-foreground shadow-2xs placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring flex-shrink-0"
-                  />
-
-                  <!-- Medida por línea (opcional) -->
-                  <input
-                    type="text"
-                    bind:value={item.medida}
-                    onkeydown={(e) => handleDesgloseKeydown(e, idx)}
-                    placeholder="120x220"
-                    class="w-28 h-9 rounded-lg border border-input bg-background px-2.5 text-xs font-mono text-center text-foreground shadow-2xs placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring flex-shrink-0"
-                  />
-
-                  <!-- Tintas por línea (opcional) -->
-                  <input
-                    type="text"
-                    bind:value={item.tintas}
-                    onkeydown={(e) => handleDesgloseKeydown(e, idx)}
-                    placeholder="4+0"
-                    class="w-20 h-9 rounded-lg border border-input bg-background px-2 text-xs font-mono text-center text-foreground shadow-2xs placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring flex-shrink-0"
-                  />
-
-                  <!-- Subcontratar -->
-                  {#if tieneSubcontrata}
-                    <div class="w-16 flex items-center justify-center flex-shrink-0">
-                      <label
-                        class="flex items-center justify-center w-8 h-8 rounded-lg cursor-pointer transition-all hover:bg-amber-500/15 {item.subcontratado ? 'bg-amber-500/15 text-amber-600 ring-1 ring-amber-500/30' : 'text-muted-foreground/60 hover:text-foreground'}"
-                        title="Marcar si esta línea se deriva a taller externo (TS)"
-                      >
-                        <input
-                          type="checkbox"
-                          bind:checked={item.subcontratado}
-                          class="h-4 w-4 rounded border-border accent-amber-600 cursor-pointer transition-transform active:scale-90"
-                        />
-                      </label>
+                  <!-- Fila principal de la tarjeta -->
+                  <div class="flex flex-wrap sm:flex-nowrap items-center gap-2 p-2.5">
+                    <div class="flex items-center justify-center w-6 h-6 rounded-lg bg-muted text-[11px] font-bold text-muted-foreground flex-shrink-0">
+                      {idx + 1}
                     </div>
+                    <input
+                      type="text"
+                      bind:value={item.descripcionProducto}
+                      onkeydown={(e) => handleDesgloseKeydown(e, idx)}
+                      placeholder={desgloses.length === 1
+                        ? "Opcional si es 1 solo producto (usa la descripción general)..."
+                        : "Ej: SOBRES VERJURADOS, LIBRETAS A5, TARJETAS..."}
+                      class="flex-1 min-w-[150px] h-9 rounded-xl border border-input bg-background px-3 text-xs font-medium text-foreground shadow-2xs placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                    />
+
+                    <!-- Cantidad -->
+                    <input
+                      type="number"
+                      bind:value={item.cantidad}
+                      onkeydown={(e) => handleDesgloseKeydown(e, idx)}
+                      placeholder="Cant."
+                      class="w-24 h-9 rounded-xl border border-input bg-background px-2 text-xs font-mono font-semibold text-center text-foreground shadow-2xs placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring flex-shrink-0"
+                    />
+
+                    <!-- Medida por línea (opcional) -->
+                    <input
+                      type="text"
+                      bind:value={item.medida}
+                      onkeydown={(e) => handleDesgloseKeydown(e, idx)}
+                      placeholder="120x220"
+                      class="w-24 h-9 rounded-xl border border-input bg-background px-2 text-xs font-mono text-center text-foreground shadow-2xs placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring flex-shrink-0"
+                    />
+
+                    <!-- Tintas por línea (opcional) -->
+                    <input
+                      type="text"
+                      bind:value={item.tintas}
+                      onkeydown={(e) => handleDesgloseKeydown(e, idx)}
+                      placeholder="4+0"
+                      class="w-16 h-9 rounded-xl border border-input bg-background px-1.5 text-xs font-mono text-center text-foreground shadow-2xs placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring flex-shrink-0"
+                    />
+
+                    <!-- Subcontratar -->
+                    {#if tieneSubcontrata}
+                      <div class="w-9 flex items-center justify-center flex-shrink-0">
+                        <label
+                          class="flex items-center justify-center w-8 h-8 rounded-lg cursor-pointer transition-all hover:bg-amber-500/15 {item.subcontratado ? 'bg-amber-500/15 text-amber-600 ring-1 ring-amber-500/30' : 'text-muted-foreground/60 hover:text-foreground'}"
+                          title="Marcar si esta línea se deriva a taller externo (TS)"
+                        >
+                          <input
+                            type="checkbox"
+                            bind:checked={item.subcontratado}
+                            class="h-4 w-4 rounded border-border accent-amber-600 cursor-pointer"
+                          />
+                        </label>
+                      </div>
+                    {/if}
+
+                    <!-- Botón Ficha Técnica desplegable -->
+                    <button
+                      type="button"
+                      onclick={() => toggleFichaLinea(idx)}
+                      title="Abrir ficha técnica completa de esta línea (papel, laminado, acabados, encuadernación)"
+                      class="w-28 h-9 px-2.5 rounded-xl border text-[11px] font-semibold inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer flex-shrink-0 {tieneSpecs || item.mostrarFicha
+                        ? 'bg-primary text-primary-foreground border-primary shadow-xs'
+                        : 'bg-background text-muted-foreground border-input hover:text-foreground hover:bg-accent'}"
+                    >
+                      <SlidersHorizontal class="w-3.5 h-3.5 flex-shrink-0" />
+                      <span>{tieneSpecs ? "Ficha lista" : "Ficha"}</span>
+                      <ChevronDown class="w-3 h-3 transition-transform duration-200 {item.mostrarFicha ? 'rotate-180' : ''}" />
+                    </button>
+
+                    <!-- Duplicar y Eliminar -->
+                    <div class="flex items-center gap-0.5 flex-shrink-0">
+                      <button
+                        type="button"
+                        onclick={() => duplicarFilaDesglose(idx)}
+                        title="Duplicar línea con su ficha técnica"
+                        class="inline-flex items-center justify-center h-8 w-8 rounded-lg text-muted-foreground hover:text-foreground hover:bg-accent transition-colors cursor-pointer"
+                      >
+                        <Copy class="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onclick={() => eliminarFilaDesglose(idx)}
+                        disabled={desgloses.length === 1}
+                        title="Eliminar línea"
+                        class="inline-flex items-center justify-center h-8 w-8 rounded-lg text-muted-foreground hover:text-destructive hover:bg-destructive/10 disabled:opacity-30 disabled:cursor-not-allowed transition-colors cursor-pointer"
+                      >
+                        <Trash2 class="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+
+                  <!-- Resumen visual en pastillas cuando está colapsada pero tiene datos -->
+                  {#if !item.mostrarFicha && badges.length > 0}
+                    <button
+                      type="button"
+                      onclick={() => toggleFichaLinea(idx)}
+                      class="w-full px-3 py-2 border-t border-border/60 bg-muted/25 hover:bg-accent/40 transition-colors flex flex-wrap items-center justify-between gap-2 text-left cursor-pointer"
+                    >
+                      <div class="flex flex-wrap items-center gap-1.5">
+                        {#each badges as b}
+                          <span class="px-2 py-0.5 rounded-md bg-background border border-border text-[10px] font-semibold text-foreground">
+                            {b}
+                          </span>
+                        {/each}
+                      </div>
+                      <span class="text-[10px] font-semibold text-primary flex-shrink-0">Editar ficha</span>
+                    </button>
                   {/if}
 
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon"
-                    onclick={() => eliminarFilaDesglose(idx)}
-                    disabled={desgloses.length === 1}
-                    class="h-8 w-8 text-muted-foreground hover:text-destructive hover:bg-destructive/10 rounded-lg flex-shrink-0"
-                  >
-                    <Trash2 class="w-3.5 h-3.5" />
-                  </Button>
+                  <!-- Panel desplegable: FICHA TÉCNICA COMPLETA DE LA LÍNEA -->
+                  {#if item.mostrarFicha}
+                    <div
+                      class="p-4 border-t border-border/70 bg-muted/20 space-y-4"
+                      transition:slide={{ duration: 150 }}
+                    >
+                      <!-- Sub-bloque 1: Soporte / Papel + Portada distinta -->
+                      <div class="bg-card p-3.5 rounded-xl border border-border/70 space-y-3">
+                        <div class="flex flex-wrap items-center justify-between gap-2">
+                          <span class="text-[11px] font-bold uppercase tracking-wider text-primary flex items-center gap-1.5">
+                            <Palette class="w-3.5 h-3.5" /> Soporte y Material
+                          </span>
+                          <button
+                            type="button"
+                            onclick={() => (item.tienePortada = !item.tienePortada)}
+                            class="px-2.5 py-1 rounded-lg border text-[10px] font-semibold transition-all cursor-pointer {item.tienePortada
+                              ? 'bg-primary text-primary-foreground border-primary'
+                              : 'bg-background text-muted-foreground border-input hover:text-foreground'}"
+                          >
+                            {item.tienePortada ? "✓ Portada distinta" : "+ Portada distinta"}
+                          </button>
+                        </div>
+
+                        <div class="space-y-2">
+                          <input
+                            type="text"
+                            bind:value={item.papel}
+                            placeholder="Ej: MATE DE 300 GRS, FOLDING 295 GRS, SOBRE VERJURADO, EN ROLLO MATE..."
+                            class="flex h-9 w-full rounded-xl border border-input bg-background px-3 text-xs font-medium text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                          />
+                          <div class="flex flex-wrap gap-1.5">
+                            {#each soportesRapidosLinea as sop}
+                              <button
+                                type="button"
+                                onclick={() => (item.papel = sop)}
+                                class="px-2 py-0.5 rounded-md text-[10px] font-semibold border transition-colors cursor-pointer {(item.papel || '').toUpperCase() === sop
+                                  ? 'bg-primary text-primary-foreground border-primary'
+                                  : 'bg-muted/40 text-muted-foreground border-border hover:text-foreground'}"
+                              >
+                                {sop}
+                              </button>
+                            {/each}
+                          </div>
+                        </div>
+
+                        {#if item.tienePortada}
+                          <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-2.5 border-t border-border/60" transition:slide={{ duration: 120 }}>
+                            <div class="sm:col-span-2 space-y-1">
+                              <span class="text-[10px] font-semibold text-muted-foreground uppercase">Papel Portada</span>
+                              <input
+                                type="text"
+                                bind:value={item.papelPortada}
+                                placeholder="Ej: ESTUCADO MATE 300 GRS..."
+                                class="flex h-8 w-full rounded-lg border border-input bg-background px-2.5 text-xs"
+                              />
+                            </div>
+                            <div class="space-y-1">
+                              <span class="text-[10px] font-semibold text-muted-foreground uppercase">Tintas Portada</span>
+                              <input
+                                type="text"
+                                bind:value={item.colorPortada}
+                                placeholder="Ej: 4+4"
+                                class="flex h-8 w-full rounded-lg border border-input bg-background px-2.5 text-xs font-mono"
+                              />
+                            </div>
+                          </div>
+                        {/if}
+                      </div>
+
+                      <!-- Sub-bloque 2: Laminado y Acabados de Superficie -->
+                      <div class="bg-card p-3.5 rounded-xl border border-border/70 space-y-3">
+                        <span class="text-[11px] font-bold uppercase tracking-wider text-primary flex items-center gap-1.5">
+                          <SlidersHorizontal class="w-3.5 h-3.5" /> Laminado y Superficie
+                        </span>
+
+                        <div class="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                          {#each ["Sin laminado", "1 cara", "2 caras", "2 caras diferentes"] as opLam}
+                            <button
+                              type="button"
+                              onclick={() => (item.laminadoTipo = opLam)}
+                              class="h-8 px-2.5 rounded-lg border text-[11px] font-semibold transition-all cursor-pointer {(item.laminadoTipo || 'Sin laminado') === opLam
+                                ? 'bg-primary text-primary-foreground border-primary shadow-2xs'
+                                : 'bg-background text-muted-foreground border-input hover:text-foreground hover:bg-accent'}"
+                            >
+                              {opLam}
+                            </button>
+                          {/each}
+                        </div>
+
+                        {#if item.laminadoTipo && item.laminadoTipo !== "Sin laminado"}
+                          <div class="grid grid-cols-1 md:grid-cols-2 gap-3 pt-2 border-t border-border/50" transition:slide={{ duration: 120 }}>
+                            <div class="space-y-1.5">
+                              <span class="text-[10px] font-semibold text-muted-foreground uppercase">
+                                {item.laminadoTipo === "2 caras" ? "Acabado Ambas Caras" : "Acabado Cara 1"}
+                              </span>
+                              <div class="flex flex-wrap gap-1.5">
+                                {#each laminadoAcabadosOpciones as ac}
+                                  <button
+                                    type="button"
+                                    onclick={() => (item.laminadoAcabado1 = item.laminadoAcabado1 === ac ? "" : ac)}
+                                    class="px-2.5 py-1 rounded-lg border text-[11px] font-semibold transition-all cursor-pointer {item.laminadoAcabado1 === ac
+                                      ? 'bg-primary text-primary-foreground border-primary'
+                                      : 'bg-background text-muted-foreground border-input hover:text-foreground'}"
+                                  >
+                                    {ac}
+                                  </button>
+                                {/each}
+                              </div>
+                            </div>
+
+                            {#if item.laminadoTipo === "2 caras diferentes"}
+                              <div class="space-y-1.5">
+                                <span class="text-[10px] font-semibold text-muted-foreground uppercase">Acabado Cara 2</span>
+                                <div class="flex flex-wrap gap-1.5">
+                                  {#each laminadoAcabadosOpciones as ac}
+                                    <button
+                                      type="button"
+                                      onclick={() => (item.laminadoAcabado2 = item.laminadoAcabado2 === ac ? "" : ac)}
+                                      class="px-2.5 py-1 rounded-lg border text-[11px] font-semibold transition-all cursor-pointer {item.laminadoAcabado2 === ac
+                                        ? 'bg-primary text-primary-foreground border-primary'
+                                        : 'bg-background text-muted-foreground border-input hover:text-foreground'}"
+                                    >
+                                      {ac}
+                                    </button>
+                                  {/each}
+                                </div>
+                              </div>
+                            {:else}
+                              <div class="space-y-1">
+                                <span class="text-[10px] font-semibold text-muted-foreground uppercase">Laminado Especial (opc.)</span>
+                                <input
+                                  type="text"
+                                  bind:value={item.laminadoEspecial}
+                                  placeholder="Ej: Smooth Leather, Laminados varios..."
+                                  class="flex h-8 w-full rounded-lg border border-input bg-background px-2.5 text-xs"
+                                />
+                              </div>
+                            {/if}
+                          </div>
+                        {/if}
+
+                        <!-- Barniz UVI / Sobreimpresión / Estamping -->
+                        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2 border-t border-border/50">
+                          <div class="space-y-1">
+                            <span class="text-[10px] font-semibold text-muted-foreground uppercase">Barniz UVI</span>
+                            <div class="grid grid-cols-3 gap-1">
+                              {#each ["No", "1 cara", "2 caras"] as op}
+                                <button
+                                  type="button"
+                                  onclick={() => (item.barnizUV = op)}
+                                  class="h-7 rounded-lg border text-[10px] font-semibold cursor-pointer {(item.barnizUV || 'No') === op
+                                    ? 'bg-primary text-primary-foreground border-primary'
+                                    : 'bg-background text-muted-foreground border-input hover:text-foreground'}"
+                                >
+                                  {op}
+                                </button>
+                              {/each}
+                            </div>
+                          </div>
+                          <div class="space-y-1">
+                            <span class="text-[10px] font-semibold text-muted-foreground uppercase">B. Sobreimpresión</span>
+                            <div class="grid grid-cols-3 gap-1">
+                              {#each ["No", "1 cara", "2 caras"] as op}
+                                <button
+                                  type="button"
+                                  onclick={() => (item.barnizSobre = op)}
+                                  class="h-7 rounded-lg border text-[10px] font-semibold cursor-pointer {(item.barnizSobre || 'No') === op
+                                    ? 'bg-primary text-primary-foreground border-primary'
+                                    : 'bg-background text-muted-foreground border-input hover:text-foreground'}"
+                                >
+                                  {op}
+                                </button>
+                              {/each}
+                            </div>
+                          </div>
+                          <div class="space-y-1">
+                            <span class="text-[10px] font-semibold text-muted-foreground uppercase">Estamping</span>
+                            <div class="grid grid-cols-3 gap-1">
+                              {#each ["No", "1 cara", "2 caras"] as op}
+                                <button
+                                  type="button"
+                                  onclick={() => (item.estamping = op)}
+                                  class="h-7 rounded-lg border text-[10px] font-semibold cursor-pointer {(item.estamping || 'No') === op
+                                    ? 'bg-primary text-primary-foreground border-primary'
+                                    : 'bg-background text-muted-foreground border-input hover:text-foreground'}"
+                                >
+                                  {op}
+                                </button>
+                              {/each}
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+
+                      <!-- Sub-bloque 3: Mecanizado -->
+                      <div class="bg-card p-3.5 rounded-xl border border-border/70 space-y-2.5">
+                        <span class="text-[11px] font-bold uppercase tracking-wider text-primary flex items-center gap-1.5">
+                          <Scissors class="w-3.5 h-3.5" /> Mecanizado y Manipulado
+                        </span>
+                        <div class="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                          {#each mecanizadoOpciones as mec}
+                            {@const activo = Array.isArray(item.acabadosLinea) && item.acabadosLinea.includes(mec)}
+                            <button
+                              type="button"
+                              onclick={() => toggleAcabadoLinea(idx, mec)}
+                              class="h-8 px-2.5 rounded-lg border text-[11px] font-semibold inline-flex items-center justify-center gap-1 transition-all cursor-pointer {activo
+                                ? 'bg-primary text-primary-foreground border-primary shadow-2xs'
+                                : 'bg-background text-muted-foreground border-input hover:text-foreground hover:bg-accent'}"
+                            >
+                              {#if activo}<Check class="w-3 h-3" strokeWidth={2.5} />{/if}
+                              <span>{mec}</span>
+                            </button>
+                          {/each}
+                        </div>
+                      </div>
+
+                      <!-- Sub-bloque 4: Encuadernación, Grapado y Talonarios (plegable) -->
+                      <div class="bg-card rounded-xl border border-border/70 overflow-hidden">
+                        <button
+                          type="button"
+                          onclick={() => toggleEncuadernacionPanelLinea(idx)}
+                          class="w-full px-3.5 py-2.5 flex items-center justify-between text-left hover:bg-accent/40 transition-colors cursor-pointer"
+                        >
+                          <span class="text-[11px] font-bold uppercase tracking-wider text-primary flex items-center gap-1.5">
+                            <BookOpen class="w-3.5 h-3.5" /> Encuadernación, Grapado y Talonarios
+                            <span class="font-normal normal-case text-muted-foreground">(solo si aplica)</span>
+                          </span>
+                          <ChevronDown class="w-3.5 h-3.5 text-muted-foreground transition-transform duration-200 {item.mostrarEncuadernacion ? 'rotate-180' : ''}" />
+                        </button>
+
+                        {#if item.mostrarEncuadernacion}
+                          <div class="px-3.5 pb-3.5 pt-2 border-t border-border/60 space-y-3" transition:slide={{ duration: 120 }}>
+                            <div class="flex flex-wrap gap-1.5">
+                              {#each encuadernacionOpciones as enc}
+                                {@const activo = Array.isArray(item.encuadernacionLinea) && item.encuadernacionLinea.includes(enc)}
+                                <button
+                                  type="button"
+                                  onclick={() => toggleEncuadernacionLinea(idx, enc)}
+                                  class="h-8 px-2.5 rounded-lg border text-[11px] font-semibold inline-flex items-center gap-1 transition-all cursor-pointer {activo
+                                    ? 'bg-primary text-primary-foreground border-primary'
+                                    : 'bg-background text-muted-foreground border-input hover:text-foreground'}"
+                                >
+                                  {#if activo}<Check class="w-3 h-3" strokeWidth={2.5} />{/if}
+                                  <span>{enc}</span>
+                                </button>
+                              {/each}
+                            </div>
+
+                            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+                              <div class="space-y-1">
+                                <span class="text-[10px] font-semibold text-muted-foreground uppercase">Espiral</span>
+                                <input type="text" bind:value={item.espiralColor} placeholder="Color..." class="flex h-7 w-full rounded-lg border border-input bg-background px-2 text-xs" />
+                              </div>
+                              <div class="space-y-1">
+                                <span class="text-[10px] font-semibold text-muted-foreground uppercase">Wire-O</span>
+                                <input type="text" bind:value={item.wireOColor} placeholder="Color..." class="flex h-7 w-full rounded-lg border border-input bg-background px-2 text-xs" />
+                              </div>
+                              <div class="space-y-1">
+                                <span class="text-[10px] font-semibold text-muted-foreground uppercase">Rev. Grapada</span>
+                                <div class="grid grid-cols-3 gap-1">
+                                  {#each ["No", "Normal", "Omega"] as op}
+                                    <button
+                                      type="button"
+                                      onclick={() => (item.grapadoTipo = op)}
+                                      class="h-7 rounded-lg border text-[10px] font-semibold cursor-pointer {(item.grapadoTipo || 'No') === op
+                                        ? 'bg-primary text-primary-foreground border-primary'
+                                        : 'bg-background text-muted-foreground border-input'}"
+                                    >
+                                      {op}
+                                    </button>
+                                  {/each}
+                                </div>
+                              </div>
+                              <div class="space-y-1">
+                                <span class="text-[10px] font-semibold text-muted-foreground uppercase">Talonarios</span>
+                                <div class="grid grid-cols-3 gap-1">
+                                  {#each ["No", "Grapado", "Pegado"] as op}
+                                    <button
+                                      type="button"
+                                      onclick={() => (item.talonariosTipo = op)}
+                                      class="h-7 rounded-lg border text-[10px] font-semibold cursor-pointer {(item.talonariosTipo || 'No') === op
+                                        ? 'bg-primary text-primary-foreground border-primary'
+                                        : 'bg-background text-muted-foreground border-input'}"
+                                    >
+                                      {op}
+                                    </button>
+                                  {/each}
+                                </div>
+                              </div>
+                            </div>
+                          </div>
+                        {/if}
+                      </div>
+
+                      <!-- Nota técnica específica de esta línea -->
+                      <div class="flex items-center gap-2">
+                        <input
+                          type="text"
+                          bind:value={item.notaTecnica}
+                          placeholder="Nota técnica de esta línea (ej: Cordón oro, 80 págs, Pantone 286C...)"
+                          class="flex-1 h-8 rounded-xl border border-input bg-card px-3 text-xs text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                        />
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          size="sm"
+                          onclick={() => toggleFichaLinea(idx)}
+                          class="h-8 rounded-xl text-xs font-semibold px-3"
+                        >
+                          Listo
+                        </Button>
+                      </div>
+                    </div>
+                  {/if}
                 </div>
               {/each}
             </div>
@@ -1685,610 +2403,9 @@
     </div>
   {/if}
 
-  <!-- ========================================================================= -->
-  <!-- PASO 3: FICHA TÉCNICA (HOMOGÉNEA Y SIN DUPLICIDADES) -->
-  <!-- ========================================================================= -->
-  {#if pasoActual === 3}
-    <div class="space-y-5" in:fade={{ duration: 150 }}>
-
-      <!-- 1. Soportes y Tintas -->
-      <Card class="border-border/80 shadow-2xs">
-        <CardHeader class="pb-3">
-          <div class="flex flex-wrap items-center justify-between gap-3">
-            <div class="flex items-center gap-2">
-              <div class="w-7 h-7 rounded-lg bg-primary/10 text-primary flex items-center justify-center">
-                <Palette class="w-4 h-4" />
-              </div>
-              <div>
-                <CardTitle class="text-base font-semibold">Soporte y Tintas</CardTitle>
-                <CardDescription class="text-xs text-muted-foreground">
-                  Material principal, gramaje y esquema de tintas. Activa portada solo si difiere del interior.
-                </CardDescription>
-              </div>
-            </div>
-
-            <button
-              type="button"
-              onclick={() => (tienePortadaDistinta = !tienePortadaDistinta)}
-              class="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border text-xs font-semibold transition-all cursor-pointer {tienePortadaDistinta
-                ? 'bg-primary text-primary-foreground border-primary shadow-2xs'
-                : 'bg-background text-muted-foreground border-input hover:text-foreground hover:bg-accent'}"
-            >
-              <BookOpen class="w-3.5 h-3.5" />
-              <span>{tienePortadaDistinta ? "Portada distinta activa" : "+ Portada distinta al interior"}</span>
-            </button>
-          </div>
-        </CardHeader>
-
-        <CardContent class="space-y-4">
-          <div class="grid grid-cols-1 {tienePortadaDistinta ? 'md:grid-cols-2' : ''} gap-5">
-
-            <!-- Soporte Principal / Interior -->
-            <div class="bg-muted/35 p-4 rounded-2xl border border-border/70 space-y-3.5">
-              <div class="flex items-center justify-between border-b border-border/60 pb-2">
-                <span class="text-xs font-semibold uppercase tracking-wider text-primary flex items-center gap-1.5">
-                  <FileText class="w-3.5 h-3.5" /> {tienePortadaDistinta ? "Interior" : "Soporte y Tintas Generales"}
-                </span>
-                {#if colorInterior || tieneTintasPorLinea}
-                  <Badge variant="secondary" class="font-mono text-[10px]">
-                    {colorInterior || "Ver desglose"}
-                  </Badge>
-                {/if}
-              </div>
-
-              <!-- Soporte escribible + chips rápidos -->
-              <div class="space-y-2">
-                <label for="papelInterior" class="text-[11px] font-semibold text-muted-foreground">
-                  {tienePortadaDistinta ? "Papel / Soporte Interior" : "Soporte / Papel / Material"}
-                </label>
-                <input
-                  id="papelInterior"
-                  type="text"
-                  bind:value={papelInterior}
-                  placeholder="Ej: MATE DE 300 GRS, FOLDING 295 GRS, EN ROLLO MATE, VINILO, PROVEEDOR ROLY..."
-                  class="flex h-9 w-full rounded-xl border border-input bg-background px-3 py-1 text-xs font-medium text-foreground shadow-2xs placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-                />
-                <div class="flex flex-wrap gap-1.5">
-                  {#each soportesRapidos as sop}
-                    <button
-                      type="button"
-                      onclick={() => (papelInterior = sop)}
-                      class="px-2 py-0.5 rounded-md text-[10px] font-semibold border transition-colors cursor-pointer {papelInterior.toUpperCase() === sop.toUpperCase()
-                        ? 'bg-primary text-primary-foreground border-primary'
-                        : 'bg-background text-muted-foreground border-border hover:text-foreground hover:bg-accent'}"
-                    >
-                      {sop}
-                    </button>
-                  {/each}
-                </div>
-              </div>
-
-              <!-- Tintas generales (sincronizado con Paso 2) -->
-              <div class="space-y-2 pt-1">
-                <span class="text-[11px] font-semibold text-muted-foreground block">
-                  {tienePortadaDistinta ? "Tintas Interior" : "Tintas"}
-                </span>
-
-                {#if tieneTintasPorLinea && !colorInterior}
-                  <div class="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-blue-500/10 border border-blue-500/20 text-[11px] text-blue-700 dark:text-blue-300 font-medium">
-                    <span>
-                      Ya definiste tintas por línea en el Paso 2 ({[...new Set(tintasEnLineas)].join(", ")}). Se imprimirá <strong>VER PARTE SUPERIOR</strong>.
-                    </span>
-                  </div>
-                {/if}
-
-                <div class="flex flex-wrap gap-1.5">
-                  {#each opcionesColor as c}
-                    <button
-                      type="button"
-                      onclick={() => (colorInterior = colorInterior === c ? "" : c)}
-                      class="h-8 px-3 rounded-lg border text-xs font-mono font-semibold transition-all cursor-pointer {colorInterior === c
-                        ? 'bg-primary text-primary-foreground border-primary shadow-2xs'
-                        : 'bg-background text-muted-foreground border-input hover:text-foreground hover:bg-accent'}"
-                    >
-                      {c}
-                    </button>
-                  {/each}
-                </div>
-              </div>
-
-              <!-- Pantones Interior -->
-              {#if requiereConfigurarTintasInterior}
-                <div class="space-y-2 pt-2 border-t border-border/50" transition:slide={{ duration: 150 }}>
-                  <div class="flex items-center justify-between gap-2">
-                    <span class="text-[11px] font-semibold text-muted-foreground">Tintas especiales / Pantone</span>
-                    <div class="inline-flex gap-1 bg-background p-0.5 rounded-lg border border-border">
-                      <button
-                        type="button"
-                        onclick={() => (tipoTintaInterior = "estandar")}
-                        class="px-2 py-0.5 rounded-md text-[10px] font-semibold cursor-pointer {tipoTintaInterior === 'estandar' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground'}"
-                      >
-                        Estándar
-                      </button>
-                      <button
-                        type="button"
-                        onclick={() => (tipoTintaInterior = "pantone")}
-                        class="px-2 py-0.5 rounded-md text-[10px] font-semibold cursor-pointer {tipoTintaInterior === 'pantone' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground'}"
-                      >
-                        Pantone
-                      </button>
-                    </div>
-                  </div>
-
-                  {#if tipoTintaInterior === "pantone" || colorInterior === "Pantone"}
-                    <div class="space-y-2 pt-1" transition:slide={{ duration: 150 }}>
-                      <div class="flex gap-2">
-                        <input
-                          type="text"
-                          bind:value={inputPantoneInterior}
-                          onkeydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); añadirPantoneInterior(); } }}
-                          placeholder="Código Pantone (Ej: 286C)"
-                          class="flex-1 h-8 rounded-lg border border-input bg-background px-2.5 text-xs font-mono text-foreground shadow-2xs placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-                        />
-                        <Button
-                          type="button"
-                          variant="secondary"
-                          size="sm"
-                          onclick={añadirPantoneInterior}
-                          class="h-8 text-xs font-semibold px-3"
-                        >
-                          Añadir
-                        </Button>
-                      </div>
-
-                      {#if listaPantonesInterior.length > 0}
-                        <div class="flex flex-wrap gap-1.5">
-                          {#each listaPantonesInterior as p, idx}
-                            <Badge variant="outline" class="font-mono text-[10px] pl-2 pr-1 py-0.5 gap-1 bg-background border-primary/30 text-primary">
-                              <span>P. {p}</span>
-                              <button
-                                type="button"
-                                onclick={() => eliminarPantoneInterior(idx)}
-                                class="text-muted-foreground hover:text-destructive rounded-full p-0.5 cursor-pointer"
-                              >
-                                <X class="w-3 h-3" />
-                              </button>
-                            </Badge>
-                          {/each}
-                        </div>
-                      {/if}
-                    </div>
-                  {/if}
-                </div>
-              {/if}
-            </div>
-
-            <!-- Portada (solo visible si tienePortadaDistinta está activo) -->
-            {#if tienePortadaDistinta}
-              <div class="bg-muted/35 p-4 rounded-2xl border border-border/70 space-y-3.5" transition:slide={{ duration: 150 }}>
-                <div class="flex items-center justify-between border-b border-border/60 pb-2">
-                  <span class="text-xs font-semibold uppercase tracking-wider text-primary flex items-center gap-1.5">
-                    <BookOpen class="w-3.5 h-3.5" /> Portada
-                  </span>
-                  {#if colorPortada}
-                    <Badge variant="secondary" class="font-mono text-[10px]">{colorPortada}</Badge>
-                  {/if}
-                </div>
-
-                <div class="space-y-2">
-                  <label for="papelPortada" class="text-[11px] font-semibold text-muted-foreground">Papel / Soporte Portada</label>
-                  <input
-                    id="papelPortada"
-                    type="text"
-                    bind:value={papelPortada}
-                    placeholder="Ej: ESTUCADO MATE 300 GRS, CARTULINA GRÁFICA..."
-                    class="flex h-9 w-full rounded-xl border border-input bg-background px-3 py-1 text-xs font-medium text-foreground shadow-2xs placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-                  />
-                  <div class="flex flex-wrap gap-1.5">
-                    {#each ["MATE DE 300 GRS", "MATE DE 350 GRS", "BRILLO 300 GRS", "CARTULINA 250 GRS"] as sopP}
-                      <button
-                        type="button"
-                        onclick={() => (papelPortada = sopP)}
-                        class="px-2 py-0.5 rounded-md text-[10px] font-semibold border transition-colors cursor-pointer {papelPortada.toUpperCase() === sopP.toUpperCase()
-                          ? 'bg-primary text-primary-foreground border-primary'
-                          : 'bg-background text-muted-foreground border-border hover:text-foreground hover:bg-accent'}"
-                      >
-                        {sopP}
-                      </button>
-                    {/each}
-                  </div>
-                </div>
-
-                <div class="space-y-2 pt-1">
-                  <span class="text-[11px] font-semibold text-muted-foreground block">Tintas Portada</span>
-                  <div class="flex flex-wrap gap-1.5">
-                    {#each opcionesColor as c}
-                      <button
-                        type="button"
-                        onclick={() => (colorPortada = colorPortada === c ? "" : c)}
-                        class="h-8 px-3 rounded-lg border text-xs font-mono font-semibold transition-all cursor-pointer {colorPortada === c
-                          ? 'bg-primary text-primary-foreground border-primary shadow-2xs'
-                          : 'bg-background text-muted-foreground border-input hover:text-foreground hover:bg-accent'}"
-                      >
-                        {c}
-                      </button>
-                    {/each}
-                  </div>
-                </div>
-
-                {#if requiereConfigurarTintasPortada}
-                  <div class="space-y-2 pt-2 border-t border-border/50" transition:slide={{ duration: 150 }}>
-                    <div class="flex items-center justify-between gap-2">
-                      <span class="text-[11px] font-semibold text-muted-foreground">Tintas especiales / Pantone</span>
-                      <div class="inline-flex gap-1 bg-background p-0.5 rounded-lg border border-border">
-                        <button
-                          type="button"
-                          onclick={() => (tipoTintaPortada = "estandar")}
-                          class="px-2 py-0.5 rounded-md text-[10px] font-semibold cursor-pointer {tipoTintaPortada === 'estandar' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground'}"
-                        >
-                          Estándar
-                        </button>
-                        <button
-                          type="button"
-                          onclick={() => (tipoTintaPortada = "pantone")}
-                          class="px-2 py-0.5 rounded-md text-[10px] font-semibold cursor-pointer {tipoTintaPortada === 'pantone' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground'}"
-                        >
-                          Pantone
-                        </button>
-                      </div>
-                    </div>
-
-                    {#if tipoTintaPortada === "pantone" || colorPortada === "Pantone"}
-                      <div class="space-y-2 pt-1" transition:slide={{ duration: 150 }}>
-                        <div class="flex gap-2">
-                          <input
-                            type="text"
-                            bind:value={inputPantonePortada}
-                            onkeydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); añadirPantonePortada(); } }}
-                            placeholder="Código Pantone (Ej: 485C)"
-                            class="flex-1 h-8 rounded-lg border border-input bg-background px-2.5 text-xs font-mono text-foreground shadow-2xs placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-                          />
-                          <Button
-                            type="button"
-                            variant="secondary"
-                            size="sm"
-                            onclick={añadirPantonePortada}
-                            class="h-8 text-xs font-semibold px-3"
-                          >
-                            Añadir
-                          </Button>
-                        </div>
-
-                        {#if listaPantonesPortada.length > 0}
-                          <div class="flex flex-wrap gap-1.5">
-                            {#each listaPantonesPortada as p, idx}
-                              <Badge variant="outline" class="font-mono text-[10px] pl-2 pr-1 py-0.5 gap-1 bg-background border-primary/30 text-primary">
-                                <span>P. {p}</span>
-                                <button
-                                  type="button"
-                                  onclick={() => eliminarPantonePortada(idx)}
-                                  class="text-muted-foreground hover:text-destructive rounded-full p-0.5 cursor-pointer"
-                                >
-                                  <X class="w-3 h-3" />
-                                </button>
-                              </Badge>
-                            {/each}
-                          </div>
-                        {/if}
-                      </div>
-                    {/if}
-                  </div>
-                {/if}
-              </div>
-            {/if}
-
-          </div>
-        </CardContent>
-      </Card>
-
-      <!-- 2. Laminado y Acabados de Superficie -->
-      <Card class="border-border/80 shadow-2xs">
-        <CardHeader class="pb-3">
-          <div class="flex items-center gap-2">
-            <div class="w-7 h-7 rounded-lg bg-primary/10 text-primary flex items-center justify-center">
-              <SlidersHorizontal class="w-4 h-4" />
-            </div>
-            <div>
-              <CardTitle class="text-base font-semibold">Laminado y Acabados Especiales</CardTitle>
-              <CardDescription class="text-xs text-muted-foreground">
-                Plastificado por caras, barnices UV / sobreimpresión y estamping.
-              </CardDescription>
-            </div>
-          </div>
-        </CardHeader>
-        <CardContent class="space-y-5">
-
-          <!-- Selector de Laminado (resaltado en negro) -->
-          <div class="space-y-3">
-            <span class="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider block">Laminado</span>
-            <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
-              {#each ["Sin laminado", "1 cara", "2 caras", "2 caras diferentes"] as opcionLam}
-                <button
-                  type="button"
-                  onclick={() => (laminadoTipo = opcionLam)}
-                  class="h-9 px-3 rounded-xl border text-xs font-semibold transition-all cursor-pointer {laminadoTipo === opcionLam
-                    ? 'bg-primary text-primary-foreground border-primary shadow-xs'
-                    : 'bg-background text-muted-foreground border-input hover:text-foreground hover:bg-accent'}"
-                >
-                  {opcionLam}
-                </button>
-              {/each}
-            </div>
-
-            {#if laminadoTipo !== "Sin laminado"}
-              <div class="grid grid-cols-1 md:grid-cols-2 gap-4 pt-3 border-t border-border/60" transition:slide={{ duration: 150 }}>
-                <div class="space-y-2">
-                  <div class="flex items-center justify-between">
-                    <span class="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">
-                      {laminadoTipo === "2 caras" ? "Acabado Ambas Caras" : "Acabado Cara 1"}
-                    </span>
-                    {#if laminadoTipo === "2 caras"}
-                      <Badge variant="secondary" class="text-[10px]">Sincronizado 2 Caras</Badge>
-                    {/if}
-                  </div>
-                  <div class="flex flex-wrap gap-1.5 text-xs">
-                    {#each Object.keys(tipoLaminadoCara1) as k}
-                      <button
-                        type="button"
-                        onclick={() => seleccionarLaminadoCara1(k)}
-                        class="px-3 py-1.5 rounded-xl border text-xs font-semibold transition-all cursor-pointer capitalize {tipoLaminadoCara1[k]
-                          ? 'bg-primary text-primary-foreground border-primary shadow-2xs'
-                          : 'bg-background text-muted-foreground border-input hover:text-foreground hover:bg-accent'}"
-                      >
-                        {k === "softTouch" ? "Soft Touch" : k === "antiAranazos" ? "Anti Arañazos" : k}
-                      </button>
-                    {/each}
-                  </div>
-                </div>
-
-                {#if laminadoTipo === "2 caras diferentes"}
-                  <div class="space-y-2" transition:slide={{ duration: 150 }}>
-                    <span class="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider block">
-                      Acabado Cara 2 (Diferente)
-                    </span>
-                    <div class="flex flex-wrap gap-1.5 text-xs">
-                      {#each Object.keys(tipoLaminadoCara2) as k}
-                        <button
-                          type="button"
-                          onclick={() => seleccionarLaminadoCara2(k)}
-                          class="px-3 py-1.5 rounded-xl border text-xs font-semibold transition-all cursor-pointer capitalize {tipoLaminadoCara2[k]
-                            ? 'bg-primary text-primary-foreground border-primary shadow-2xs'
-                            : 'bg-background text-muted-foreground border-input hover:text-foreground hover:bg-accent'}"
-                        >
-                          {k === "softTouch" ? "Soft Touch" : k === "antiAranazos" ? "Anti Arañazos" : k}
-                        </button>
-                      {/each}
-                    </div>
-                  </div>
-                {:else}
-                  <div class="space-y-1.5">
-                    <label for="laminadoEspecial" class="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider block">
-                      Laminado Especial / Nota <span class="font-normal normal-case opacity-75">(opc.)</span>
-                    </label>
-                    <input
-                      id="laminadoEspecial"
-                      type="text"
-                      bind:value={laminadoEspecial}
-                      placeholder="Ej: Smooth Leather, Laminados varios, Solo portada..."
-                      class="flex h-9 w-full rounded-xl border border-input bg-background px-3 text-xs font-medium text-foreground shadow-2xs placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-                    />
-                  </div>
-                {/if}
-              </div>
-            {/if}
-          </div>
-
-          <!-- Barniz UV / Barniz Sobreimpresión / Estamping -->
-          <div class="grid grid-cols-1 md:grid-cols-3 gap-4 pt-4 border-t border-border/60">
-            <div class="space-y-1.5">
-              <span class="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider block">Barniz UVI</span>
-              <div class="grid grid-cols-3 gap-1.5">
-                {#each ["No", "1 cara", "2 caras"] as op}
-                  <button
-                    type="button"
-                    onclick={() => (barnizUVTipo = op)}
-                    class="h-8 rounded-lg border text-xs font-semibold transition-all cursor-pointer {barnizUVTipo === op
-                      ? 'bg-primary text-primary-foreground border-primary shadow-2xs'
-                      : 'bg-background text-muted-foreground border-input hover:text-foreground hover:bg-accent'}"
-                  >
-                    {op}
-                  </button>
-                {/each}
-              </div>
-            </div>
-
-            <div class="space-y-1.5">
-              <span class="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider block">B. Sobreimpresión</span>
-              <div class="grid grid-cols-3 gap-1.5">
-                {#each ["No", "1 cara", "2 caras"] as op}
-                  <button
-                    type="button"
-                    onclick={() => (barnizSobreimpresion = op)}
-                    class="h-8 rounded-lg border text-xs font-semibold transition-all cursor-pointer {barnizSobreimpresion === op
-                      ? 'bg-primary text-primary-foreground border-primary shadow-2xs'
-                      : 'bg-background text-muted-foreground border-input hover:text-foreground hover:bg-accent'}"
-                  >
-                    {op}
-                  </button>
-                {/each}
-              </div>
-            </div>
-
-            <div class="space-y-1.5">
-              <span class="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider block">Estamping</span>
-              <div class="grid grid-cols-3 gap-1.5">
-                {#each ["No", "1 cara", "2 caras"] as op}
-                  <button
-                    type="button"
-                    onclick={() => (estampingTipo = op)}
-                    class="h-8 rounded-lg border text-xs font-semibold transition-all cursor-pointer {estampingTipo === op
-                      ? 'bg-primary text-primary-foreground border-primary shadow-2xs'
-                      : 'bg-background text-muted-foreground border-input hover:text-foreground hover:bg-accent'}"
-                  >
-                    {op}
-                  </button>
-                {/each}
-              </div>
-            </div>
-          </div>
-
-        </CardContent>
-      </Card>
-
-      <!-- 3. Mecanizado (siempre visible, en chips rápidos) -->
-      <Card class="border-border/80 shadow-2xs">
-        <CardHeader class="pb-3">
-          <div class="flex items-center gap-2">
-            <div class="w-7 h-7 rounded-lg bg-primary/10 text-primary flex items-center justify-center">
-              <Scissors class="w-4 h-4" />
-            </div>
-            <div>
-              <CardTitle class="text-base font-semibold">Mecanizado y Manipulado</CardTitle>
-              <CardDescription class="text-xs text-muted-foreground">
-                Marca las operaciones de taller que lleva el trabajo.
-              </CardDescription>
-            </div>
-          </div>
-        </CardHeader>
-        <CardContent>
-          <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
-            {#each Object.keys(acabados) as k}
-              <button
-                type="button"
-                onclick={() => (acabados = { ...acabados, [k]: !acabados[k] })}
-                class="flex items-center justify-center gap-1.5 h-9 px-3 rounded-xl border text-xs font-semibold transition-all cursor-pointer {acabados[k]
-                  ? 'bg-primary text-primary-foreground border-primary shadow-xs'
-                  : 'bg-background text-muted-foreground border-input hover:text-foreground hover:bg-accent'}"
-              >
-                {#if acabados[k]}
-                  <Check class="w-3.5 h-3.5" strokeWidth={2.5} />
-                {/if}
-                <span>{etiquetasAcabados[k] || k}</span>
-              </button>
-            {/each}
-          </div>
-        </CardContent>
-      </Card>
-
-      <!-- 4. Encuadernación, Revista Grapada y Talonarios (Plegable — ideal para libros, catálogos, talonarios) -->
-      <div class="bg-card border border-border/80 rounded-2xl shadow-2xs overflow-hidden">
-        <button
-          type="button"
-          onclick={() => (mostrarEncuadernacion = !mostrarEncuadernacion)}
-          class="w-full px-5 py-4 flex items-center justify-between text-left hover:bg-accent/40 transition-colors cursor-pointer"
-        >
-          <div class="flex items-center gap-2.5">
-            <div class="w-7 h-7 rounded-lg bg-primary/10 text-primary flex items-center justify-center">
-              <BookOpen class="w-4 h-4" />
-            </div>
-            <div>
-              <div class="flex items-center gap-2">
-                <span class="text-sm font-semibold text-foreground">Encuadernación, Revista Grapada y Talonarios</span>
-                {#if encuadernacionActivaCount > 0}
-                  <Badge variant="default" class="text-[10px] px-2 py-0">
-                    {encuadernacionActivaCount} activo{encuadernacionActivaCount > 1 ? "s" : ""}
-                  </Badge>
-                {:else}
-                  <span class="text-[11px] text-muted-foreground font-normal">(Solo si aplica)</span>
-                {/if}
-              </div>
-              <p class="text-xs text-muted-foreground">
-                Rústica, cosida, cola PUR, espiral, wire-o, revista grapada o talonarios.
-              </p>
-            </div>
-          </div>
-          <ChevronDown
-            class="w-4 h-4 text-muted-foreground transition-transform duration-200 {mostrarEncuadernacion ? 'rotate-180' : ''}"
-          />
-        </button>
-
-        {#if mostrarEncuadernacion}
-          <div class="px-5 pb-5 pt-3 border-t border-border/60 space-y-4" transition:slide={{ duration: 150 }}>
-            <!-- Chips de encuadernación -->
-            <div class="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-7 gap-2">
-              {#each Object.keys(encuadernacion) as k}
-                <button
-                  type="button"
-                  onclick={() => (encuadernacion = { ...encuadernacion, [k]: !encuadernacion[k] })}
-                  class="flex items-center justify-center gap-1 h-9 px-2.5 rounded-xl border text-xs font-semibold transition-all cursor-pointer {encuadernacion[k]
-                    ? 'bg-primary text-primary-foreground border-primary shadow-2xs'
-                    : 'bg-background text-muted-foreground border-input hover:text-foreground hover:bg-accent'}"
-                >
-                  {#if encuadernacion[k]}
-                    <Check class="w-3 h-3" strokeWidth={2.5} />
-                  {/if}
-                  <span>{etiquetasEncuadernacion[k] || k}</span>
-                </button>
-              {/each}
-            </div>
-
-            <!-- Espiral / Wire-O + Revista Grapada + Talonarios -->
-            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-2 border-t border-border/50">
-              <div class="space-y-1">
-                <label for="espiralColor" class="text-[11px] font-semibold text-muted-foreground">Espiral (color/paso)</label>
-                <input
-                  id="espiralColor"
-                  type="text"
-                  bind:value={espiralColor}
-                  placeholder="Ej: Negro, Blanco..."
-                  class="flex h-8 w-full rounded-lg border border-input bg-background px-2.5 text-xs text-foreground shadow-2xs placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-                />
-              </div>
-
-              <div class="space-y-1">
-                <label for="wireOColor" class="text-[11px] font-semibold text-muted-foreground">Wire-O (color)</label>
-                <input
-                  id="wireOColor"
-                  type="text"
-                  bind:value={wireOColor}
-                  placeholder="Ej: Plata, Negro..."
-                  class="flex h-8 w-full rounded-lg border border-input bg-background px-2.5 text-xs text-foreground shadow-2xs placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-                />
-              </div>
-
-              <div class="space-y-1">
-                <span class="text-[11px] font-semibold text-muted-foreground block">Revista Grapada</span>
-                <div class="grid grid-cols-3 gap-1">
-                  {#each ["No", "Normal", "Omega"] as op}
-                    <button
-                      type="button"
-                      onclick={() => (grapadoTipo = op)}
-                      class="h-8 rounded-lg border text-[11px] font-semibold transition-all cursor-pointer {grapadoTipo === op
-                        ? 'bg-primary text-primary-foreground border-primary'
-                        : 'bg-background text-muted-foreground border-input hover:text-foreground hover:bg-accent'}"
-                    >
-                      {op}
-                    </button>
-                  {/each}
-                </div>
-              </div>
-
-              <div class="space-y-1">
-                <span class="text-[11px] font-semibold text-muted-foreground block">Talonarios</span>
-                <div class="grid grid-cols-3 gap-1">
-                  {#each ["No", "Grapado", "Pegado"] as op}
-                    <button
-                      type="button"
-                      onclick={() => (talonariosTipo = op)}
-                      class="h-8 rounded-lg border text-[11px] font-semibold transition-all cursor-pointer {talonariosTipo === op
-                        ? 'bg-primary text-primary-foreground border-primary'
-                        : 'bg-background text-muted-foreground border-input hover:text-foreground hover:bg-accent'}"
-                    >
-                      {op}
-                    </button>
-                  {/each}
-                </div>
-              </div>
-            </div>
-          </div>
-        {/if}
-      </div>
-
-    </div>
-  {/if}
 
   <!-- ========================================================================= -->
-  <!-- BARRA INFERIOR DE NAVEGACIÓN Y ACCIONES -->
+  <!-- BARRA INFERIOR DE NAVEGACIÓN Y ACCIONES (2 PASOS) -->
   <!-- ========================================================================= -->
   <div class="flex items-center justify-between pt-2 border-t border-border/60">
     <Button
@@ -2308,33 +2425,8 @@
         onclick={irAlSiguiente}
         class="gap-2 text-xs h-10 px-5 rounded-xl shadow-xs"
       >
-        Continuar <ArrowRight class="w-4 h-4" />
+        Continuar a Producción <ArrowRight class="w-4 h-4" />
       </Button>
-    {:else if pasoActual === 2}
-      <div class="flex items-center gap-2.5 flex-wrap justify-end">
-        <Button
-          type="button"
-          variant="outline"
-          onclick={irAlSiguiente}
-          disabled={guardandoDato}
-          class="gap-2 text-xs h-10 px-4 rounded-xl"
-        >
-          Ficha Técnica (Opcional) <ArrowRight class="w-4 h-4" />
-        </Button>
-        <Button
-          type="button"
-          variant="default"
-          onclick={procesarEnvio}
-          disabled={guardandoDato}
-          class="gap-2 text-xs h-10 px-5 rounded-xl shadow-md"
-        >
-          {#if guardandoDato}
-            <Loader2 class="w-4 h-4 animate-spin" /> Guardando...
-          {:else}
-            <Check class="w-4 h-4" /> Guardar parte rápido
-          {/if}
-        </Button>
-      </div>
     {:else}
       <Button
         type="button"
